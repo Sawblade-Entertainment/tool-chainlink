@@ -163,7 +163,7 @@ func loadConfig() ProjectConfig {
 	if data, err := os.ReadFile(configFileName); err == nil {
 		var file ProjectConfig
 		if err := json.Unmarshal(data, &file); err != nil {
-			log.Printf("%s %s is invalid: %v", logWarn(), configFileName, err)
+			serveWarnf("%s is invalid: %v", configFileName, err)
 		} else {
 			if file.Port != 0 {
 				cfg.Port = file.Port
@@ -176,7 +176,7 @@ func loadConfig() ProjectConfig {
 			}
 			for i, r := range cfg.Roots {
 				if r.Package && !strings.Contains(r.Target, ".") {
-					log.Printf("%s root %s/ has \"package\": true but target %q has no parent, so it is mapped as a plain root.", logWarn(), r.Dir, r.Target)
+					serveWarnf("root %s/ has \"package\": true but target %q has no parent, so it is mapped as a plain root.", r.Dir, r.Target)
 					cfg.Roots[i].Package = false
 				}
 			}
@@ -193,7 +193,7 @@ func loadConfig() ProjectConfig {
 				name, version = spec[:i], spec[i+1:]
 			}
 			if short := shortName(name); short == "" || strings.Contains(short, ".") {
-				log.Printf("%s dependency %q has no usable instance name (empty or contains '.'), so it will not be synced.", logWarn(), spec)
+				serveWarnf("dependency %q has no usable instance name (empty or contains '.'), so it will not be synced.", spec)
 				continue
 			}
 			cfg.Packages = append(cfg.Packages, GlobalPackageMapping{
@@ -202,7 +202,7 @@ func loadConfig() ProjectConfig {
 			})
 		}
 	} else if !os.IsNotExist(err) {
-		log.Printf("%s %s could not be parsed: %v", logWarn(), chainTomlName, err)
+		serveWarnf("%s could not be parsed: %v", chainTomlName, err)
 	}
 
 	// Resolve src/root and dedupe.
@@ -238,7 +238,7 @@ func packageRoot(cfg ProjectConfig, name string) (RootMapping, bool) {
 		return RootMapping{}, false
 	}
 	if strings.Contains(short, ".") {
-		log.Printf("%s [Package] Name %q contains '.', so %s/ will not be synced as a package.", logWarn(), name, packageSrcDir)
+		serveWarnf("[Package] Name %q contains '.', so %s/ will not be synced as a package.", name, packageSrcDir)
 		return RootMapping{}, false
 	}
 	for _, r := range cfg.Roots {
@@ -250,7 +250,7 @@ func packageRoot(cfg ProjectConfig, name string) (RootMapping, bool) {
 	target := "ReplicatedStorage.packages." + short
 	for _, p := range cfg.Packages {
 		if p.Target == target {
-			log.Printf("%s dependency %s also maps to %s, so %s/ will not be synced as a package.", logWarn(), p.PackageName, target, packageSrcDir)
+			serveWarnf("dependency %s also maps to %s, so %s/ will not be synced as a package.", p.PackageName, target, packageSrcDir)
 			return RootMapping{}, false
 		}
 	}
@@ -481,8 +481,7 @@ func (s *Server) claim(ev Event) bool {
 	defer s.mu.Unlock()
 	if owner, ok := s.owners[key]; ok && owner != ev.Path {
 		if _, err := os.Stat(s.absPath(owner)); err == nil {
-			log.Printf("%s %s and %s both map to %s.%s; ignoring %s", logWarn(),
-				owner, ev.Path, ev.Target, strings.Join(ev.InstancePath, "."), ev.Path)
+			serveWarnf("%s and %s both map to %s.%s; ignoring %s", owner, ev.Path, ev.Target, strings.Join(ev.InstancePath, "."), ev.Path)
 			return false
 		}
 	}
@@ -521,7 +520,11 @@ type Server struct {
 	known       map[string]bool
 	pending     map[string]*time.Timer
 	reloadTimer *time.Timer
+	reloading   bool              // a chain.toml / package reload is scheduled or running
 	owners      map[string]string // instanceKey -> rel path that owns it
+
+	clientsMu sync.Mutex
+	clients   map[string]*pluginClient // Studio plugins polling /changes, by client id
 }
 
 func (s *Server) conf() ProjectConfig {
@@ -570,7 +573,7 @@ func (s *Server) fileEvent(rel string, op string) (Event, bool) {
 	c := classify(cfg, rel, false)
 	if !c.Syncable {
 		if op != "DELETE" && isShadowedRootInit(cfg, rel) {
-			log.Printf("%s %s is ignored because the embedded bootstrap is enabled (set DisableBootstrap = true in %s to use it)", logWarn(), rel, chainTomlName)
+			serveWarnf("%s is ignored because the embedded bootstrap is enabled (set DisableBootstrap = true in %s to use it)", rel, chainTomlName)
 		}
 		return Event{}, false
 	}
@@ -593,7 +596,7 @@ func (s *Server) fileEvent(rel string, op string) (Event, bool) {
 	}
 	if rel == assetLockName {
 		if ev.Source, err = assetModuleSource(data); err != nil {
-			log.Printf("%s %v", logWarn(), err)
+			serveWarnf("%v", err)
 			return Event{}, false
 		}
 		return ev, true
@@ -910,7 +913,7 @@ func bootstrapEvents(cfg ProjectConfig) []Event {
 		bs := bootstrapScripts[r.Dir]
 		data, err := bootstrapFS.ReadFile(bs.File)
 		if err != nil {
-			log.Printf("%s could not read embedded bootstrap file %s: %v", logWarn(), bs.File, err)
+			serveWarnf("could not read embedded bootstrap file %s: %v", bs.File, err)
 			continue
 		}
 		out = append(out, Event{
@@ -944,6 +947,7 @@ func (s *Server) scheduleReload() {
 	if s.reloadTimer != nil {
 		s.reloadTimer.Stop()
 	}
+	s.reloading = true
 	s.reloadTimer = time.AfterFunc(reloadDebounce, s.reloadPackages)
 }
 
@@ -1091,7 +1095,7 @@ func (s *Server) forget(rootRel string) {
 func (s *Server) watchPackageAncestors(cfg ProjectConfig) {
 	base := packagesBase()
 	if err := os.MkdirAll(base, 0o755); err != nil {
-		log.Printf("%s could not create %s: %v", logWarn(), base, err)
+		serveWarnf("could not create %s: %v", base, err)
 	}
 	s.watch(base)
 	for _, p := range cfg.Packages {
@@ -1115,7 +1119,7 @@ func (s *Server) watch(abs string) error {
 	err := s.watcher.Add(abs)
 	if err != nil {
 		if _, logged := s.watchFailed.LoadOrStore(abs, struct{}{}); !logged {
-			log.Printf("%s cannot watch %s: %v (changes there won't sync; %s)", logWarn(), abs, err, watchLimitHint())
+			serveWarnf("cannot watch %s: %v (changes there won't sync; %s)", abs, err, watchLimitHint())
 		}
 	}
 	return err
@@ -1135,7 +1139,7 @@ func watchLimitHint() string {
 // logWalkErr reports walk failures other than paths vanishing mid-walk.
 func logWalkErr(p string, err error) {
 	if !os.IsNotExist(err) {
-		log.Printf("%s cannot read %s: %v", logWarn(), p, err)
+		serveWarnf("cannot read %s: %v", p, err)
 	}
 }
 
@@ -1143,6 +1147,11 @@ func logWalkErr(p string, err error) {
 func (s *Server) reloadPackages() {
 	s.reloadMu.Lock()
 	defer s.reloadMu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.reloading = false
+		s.mu.Unlock()
+	}()
 
 	fresh := loadConfig()
 
@@ -1151,7 +1160,7 @@ func (s *Server) reloadPackages() {
 	oldActive := s.active
 	newCfg := oldCfg // roots/port/token require a restart
 	if !slices.Equal(fresh.Roots, oldCfg.Roots) {
-		log.Printf("%s roots changed (%s or the %s/ package mapping); restart serve to apply them.", logWarn(), configFileName, packageSrcDir)
+		serveWarnf("roots changed (%s or the %s/ package mapping); restart serve to apply them.", configFileName, packageSrcDir)
 	}
 	newCfg.Packages = fresh.Packages
 	newCfg.DisableBootstrap = fresh.DisableBootstrap
@@ -1265,7 +1274,7 @@ func (s *Server) watchLoop() {
 			if !ok {
 				return
 			}
-			log.Printf("%s watcher error: %v", logWarn(), err)
+			serveWarnf("watcher error: %v", err)
 		}
 	}
 }
@@ -1339,6 +1348,14 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (s *Server) routes() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", s.auth(s.handleHealth))
+	mux.HandleFunc("/changes", s.auth(s.handleChanges))
+	mux.HandleFunc("/status", s.auth(s.handleStatus))
+	return mux
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true, "sessionId": s.queue.sessionID})
 }
@@ -1350,6 +1367,12 @@ func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	since, _ := strconv.ParseUint(q.Get("since"), 10, 64)
 	session := q.Get("session")
+
+	// Each poll tells us how far that plugin has got: it asks for changes
+	// after the last batch it applied.
+	client := q.Get("client")
+	s.beginPoll(client, session == s.queue.sessionID, since, q.Get("error"))
+	defer s.endPoll(client)
 
 	sendFull := func() {
 		// Read seq before snapshotting so nothing pushed during the walk is skipped.
@@ -1423,7 +1446,7 @@ func serve() error {
 
 	for _, r := range cfg.Roots {
 		if !dirExists(filepath.Join(root, r.Dir)) {
-			log.Printf("%s directory %s/ not found. It will be ignored until created.", logWarn(), r.Dir)
+			serveWarnf("directory %s/ not found. It will be ignored until created.", r.Dir)
 		}
 	}
 
@@ -1451,10 +1474,6 @@ func serve() error {
 	s.primeKnown()
 	go s.watchLoop()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health", s.auth(s.handleHealth))
-	mux.HandleFunc("/changes", s.auth(s.handleChanges))
-
 	addr := fmt.Sprintf("127.0.0.1:%d", cfg.Port)
 	log.Printf("%s on %s %s", paint(colorStderr, "Listening", sgrBold, sgrGreen), paint(colorStderr, "http://"+addr, sgrBold, sgrCyan), paint(colorStderr, "(session "+s.queue.sessionID+")", sgrDim))
 	for _, r := range cfg.Roots {
@@ -1476,6 +1495,6 @@ func serve() error {
 	log.Println("Watching chain.toml and ~/.chainlink/packages for package changes.")
 	log.Println("Press Ctrl+C to stop.")
 
-	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: addr, Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second}
 	return srv.ListenAndServe()
 }

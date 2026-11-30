@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -292,5 +293,108 @@ func TestInstallSkillsErrors(t *testing.T) {
 	os.WriteFile(file, nil, 0644)
 	if err := installSkills(skillsOptions{}, file); err == nil || !strings.Contains(err.Error(), "not a directory") {
 		t.Errorf("file target: err = %v", err)
+	}
+}
+
+// skillsInProject runs `chainlink skills args...` from a fresh project folder
+// with a fake home, and returns the project folder.
+func skillsInProject(t *testing.T, args ...string) string {
+	t.Helper()
+	useSkills(t, testSkillFiles)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := handleSkills(args); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestAgentsTemplateHasMarkers(t *testing.T) {
+	section := strings.TrimRight(agentsTemplate, "\n")
+	if !strings.HasPrefix(section, agentsStartMarker) || !strings.HasSuffix(section, agentsEndMarker) ||
+		strings.Count(section, agentsStartMarker) != 1 || strings.Count(section, agentsEndMarker) != 1 {
+		t.Fatalf("templates/AGENTS.md must start with %s and end with %s", agentsStartMarker, agentsEndMarker)
+	}
+}
+
+func TestSkillsProjectWritesAgents(t *testing.T) {
+	dir := skillsInProject(t, "--project")
+	if _, err := os.Stat(filepath.Join(dir, ".claude", "skills", "chainlink", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, agentsFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimRight(agentsTemplate, "\n") + "\n"
+	if string(got) != want {
+		t.Fatalf("AGENTS.md = %q, want the template", got)
+	}
+
+	// Running again leaves it as it is.
+	if err := writeAgentsSection(dir); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := os.ReadFile(filepath.Join(dir, agentsFileName)); string(again) != want {
+		t.Fatalf("rerun changed AGENTS.md: %q", again)
+	}
+}
+
+func TestSkillsWithoutProjectLeavesAgentsAlone(t *testing.T) {
+	for _, args := range [][]string{nil, {"--path", "elsewhere"}} {
+		dir := skillsInProject(t, args...)
+		if _, err := os.Stat(filepath.Join(dir, agentsFileName)); !os.IsNotExist(err) {
+			t.Errorf("skills %v wrote AGENTS.md (%v)", args, err)
+		}
+	}
+}
+
+func TestWriteAgentsSectionExistingFile(t *testing.T) {
+	section := strings.TrimRight(agentsTemplate, "\n")
+	old := agentsStartMarker + "\nold notes\n" + agentsEndMarker
+	cases := []struct {
+		name, before, after string
+	}{
+		{"appends to a file without the section", "# Agents\n\nBe nice.\n\n\n", "# Agents\n\nBe nice.\n\n" + section + "\n"},
+		{"fills an empty file", "", section + "\n"},
+		{"replaces only the old section", "# Agents\n\n" + old + "\n\n## Mine\nkeep\n", "# Agents\n\n" + section + "\n\n## Mine\nkeep\n"},
+		{"leaves a section with no end marker", "# Agents\n" + agentsStartMarker + "\nhalf\n", "# Agents\n" + agentsStartMarker + "\nhalf\n"},
+		{"leaves markers in the wrong order", agentsEndMarker + "\n" + agentsStartMarker + "\n", agentsEndMarker + "\n" + agentsStartMarker + "\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := filepath.Join(dir, agentsFileName)
+			if err := os.WriteFile(p, []byte(c.before), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeAgentsSection(dir); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(p); string(got) != c.after {
+				t.Errorf("AGENTS.md =\n%q\nwant\n%q", got, c.after)
+			}
+		})
+	}
+}
+
+// TestChainlinkSkillListsEveryCommand keeps the bundled chainlink skill's CLI
+// table in step with `chainlink help`, so agents learn about new commands.
+func TestChainlinkSkillListsEveryCommand(t *testing.T) {
+	data, err := fs.ReadFile(bundledSkillsFS, "skills/chainlink/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill := string(data)
+	for _, c := range usageCommands {
+		cmd := strings.Fields(c[0])[0]
+		if cmd == "help" {
+			continue
+		}
+		if !strings.Contains(skill, "| `chainlink "+cmd+"`") && !strings.Contains(skill, "| `chainlink "+cmd+" ") {
+			t.Errorf("skills/chainlink/SKILL.md has no CLI table row for `chainlink %s`", cmd)
+		}
 	}
 }

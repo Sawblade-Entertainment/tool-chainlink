@@ -36,10 +36,13 @@ LOCAL_DIR := $(HOME)/.chainlink/bin
 GOHOSTOS  := $(shell go env GOHOSTOS)
 EXE       := $(if $(filter windows,$(GOHOSTOS)),.exe)
 
+# The binary is copied next to the old one and renamed over it, so it is a new
+# file: macOS kills a signed binary that was overwritten in place (exit 137).
 local: test
 	@mkdir -p $(BIN) $(LOCAL_DIR)
 	cd $(SRC) && CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o ../$(BIN)/$(BINARY)$(EXE) .
-	cp $(BIN)/$(BINARY)$(EXE) $(LOCAL_DIR)/$(BINARY)$(EXE)
+	cp $(BIN)/$(BINARY)$(EXE) $(LOCAL_DIR)/.$(BINARY)$(EXE).new
+	mv -f $(LOCAL_DIR)/.$(BINARY)$(EXE).new $(LOCAL_DIR)/$(BINARY)$(EXE)
 	@echo "Installed $(LOCAL_DIR)/$(BINARY)$(EXE)"
 
 test:

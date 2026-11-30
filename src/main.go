@@ -170,6 +170,20 @@ func main() {
 		if err := serve(); err != nil {
 			fail("serving", err)
 		}
+	case "status":
+		if err := handleStatus(os.Args[2:]); err != nil {
+			if errors.Is(err, errNotInSync) {
+				os.Exit(1)
+			}
+			fail("checking sync status", err)
+		}
+	case "check":
+		if err := handleCheck(os.Args[2:]); err != nil {
+			if errors.Is(err, errCheckFailed) {
+				os.Exit(1)
+			}
+			fail("checking", err)
+		}
 	case "ui":
 		// ui runs until interrupted, so show what is already known now.
 		updates.notify(os.Stderr, false)
@@ -231,6 +245,8 @@ var usageCommands = [][2]string{
 	{"add <spec> [--tool|--package]", "Add a tool (owner/repo@tag) or package (scope/name@version)"},
 	{"remove <name>", "Remove a tool or package from chain.toml"},
 	{"serve", "Start the live-sync server for the Studio plugin"},
+	{"status [--wait] [--json]", "Show whether Studio has applied every change serve has synced (exit 1 if not; --wait: until it has, --timeout <d>)"},
+	{"check [--json] [paths]", "Type-check (luau-lsp, strict) and lint (selene) the project without Studio (exit 1 on errors)"},
 	{"ui [--port <n>] [--no-open]", "Open a dashboard in the browser to check and fix your setup and run project commands"},
 	{"build <output>", "Build a place (.rbxl/.rbxlx) or src/ as a model (.rbxm/.rbxmx)"},
 	{"login", "Authenticate with a package registry"},
@@ -1316,17 +1332,18 @@ func proxyToTool(toolName string, args []string) error {
 	return runToolBySpec(spec, toolName, args)
 }
 
-// runToolBySpec runs the tool spec names, installing it first if needed.
-// alias is the name the tool was invoked as, used to find legacy installs.
-func runToolBySpec(spec, alias string, args []string) error {
+// toolBinary returns the executable of the tool spec names, installing the
+// tool first if needed. alias is the name the tool is known by, used to find
+// legacy installs.
+func toolBinary(spec, alias string) (string, error) {
 	s, err := parseToolSpec(spec)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return fmt.Errorf("failed to get home directory: %w", err)
+		return "", fmt.Errorf("failed to get home directory: %w", err)
 	}
 
 	// Installs are staged and renamed into place, so an existing dir is complete.
@@ -1335,13 +1352,23 @@ func runToolBySpec(spec, alias string, args []string) error {
 		status("Missing", sgrYellow, "%s, installing it first", spec)
 		toolDir, err = InstallToolDir(s.Name, spec)
 		if err != nil {
-			return fmt.Errorf("could not find tool %s and installation failed: %v", s.Name, err)
+			return "", fmt.Errorf("could not find tool %s and installation failed: %v", s.Name, err)
 		}
 	}
 
 	binaryPath, err := findToolBinary(toolDir, s.Name, runtime.GOOS)
 	if err != nil {
-		return fmt.Errorf("could not find binary for tool %s in %s: %w", s.Name, toolDir, err)
+		return "", fmt.Errorf("could not find binary for tool %s in %s: %w", s.Name, toolDir, err)
+	}
+	return binaryPath, nil
+}
+
+// runToolBySpec runs the tool spec names, installing it first if needed.
+// alias is the name the tool was invoked as, used to find legacy installs.
+func runToolBySpec(spec, alias string, args []string) error {
+	binaryPath, err := toolBinary(spec, alias)
+	if err != nil {
+		return err
 	}
 
 	cmd := exec.Command(binaryPath, args...)

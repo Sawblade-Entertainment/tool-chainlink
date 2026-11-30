@@ -15,30 +15,11 @@ type SourcemapNode struct {
 }
 
 func handleSourcemap(outputPath string) error {
-	cfg := loadConfig()
 	root, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-
-	// Only names, classes and file paths are needed, so skip reading and
-	// transforming script contents.
-	b := NewBuilder(cfg, root)
-	b.namesOnly = true
-	b.populatePlace()
-
-	// The root of the sourcemap is a virtual node representing the project.
-	rootNode := &SourcemapNode{
-		Name:      filepath.Base(root),
-		ClassName: "DataModel",
-		FilePaths: []string{"chain.toml"},
-	}
-
-	for _, inst := range b.top {
-		rootNode.Children = append(rootNode.Children, convertToSourcemapNode(inst))
-	}
-
-	data, err := json.MarshalIndent(rootNode, "", "  ")
+	data, err := json.MarshalIndent(buildSourcemap(loadConfig(), root), "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal sourcemap: %w", err)
 	}
@@ -51,6 +32,27 @@ func handleSourcemap(outputPath string) error {
 		fmt.Println(string(data))
 	}
 	return nil
+}
+
+// buildSourcemap maps the project at root as `chainlink serve` would sync it.
+// File paths under root are relative to it; package files are absolute.
+func buildSourcemap(cfg ProjectConfig, root string) *SourcemapNode {
+	// Only names, classes and file paths are needed, so skip reading and
+	// transforming script contents.
+	b := NewBuilder(cfg, root)
+	b.namesOnly = true
+	b.populatePlace()
+
+	// The root of the sourcemap is a virtual node representing the project.
+	rootNode := &SourcemapNode{
+		Name:      filepath.Base(root),
+		ClassName: "DataModel",
+		FilePaths: []string{"chain.toml"},
+	}
+	for _, inst := range b.top {
+		rootNode.Children = append(rootNode.Children, convertToSourcemapNode(inst))
+	}
+	return rootNode
 }
 
 func convertToSourcemapNode(inst *Instance) *SourcemapNode {

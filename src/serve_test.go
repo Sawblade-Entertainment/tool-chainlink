@@ -1072,10 +1072,7 @@ func TestSnapshotOrdering(t *testing.T) {
 
 func serveHTTP(t *testing.T, s *Server) *httptest.Server {
 	t.Helper()
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health", s.auth(s.handleHealth))
-	mux.HandleFunc("/changes", s.auth(s.handleChanges))
-	ts := httptest.NewServer(mux)
+	ts := httptest.NewServer(s.routes())
 	t.Cleanup(ts.Close)
 	return ts
 }

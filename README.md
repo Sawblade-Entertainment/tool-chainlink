@@ -42,6 +42,12 @@ chainlink remove name
 # Start the ChainLink server
 chainlink serve
 
+# Type-check and lint the project without Studio (exit 1 on errors)
+chainlink check
+
+# Check that Studio has applied every synced change (--wait: wait until it has)
+chainlink status --wait
+
 # Open a dashboard of your setup and this project in the browser
 chainlink ui
 
@@ -49,7 +55,8 @@ chainlink ui
 chainlink self-install
 
 # Install the Claude Code skills bundled with ChainLink to ~/.claude/skills
-# (--project: ./.claude/skills, --path <dir>: another directory, --force: replace changed skills)
+# (--project: ./.claude/skills plus a ChainLink section in ./AGENTS.md,
+#  --path <dir>: another directory, --force: replace changed skills)
 chainlink skills
 chainlink skills --project
 

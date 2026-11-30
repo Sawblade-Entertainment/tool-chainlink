@@ -29,6 +29,11 @@ local generation = 0
 local probing = false
 local lastSeq = 0
 local sessionId = ""
+-- Sent on every poll so `chainlink status` can tell Studio windows apart.
+local clientId = HttpService:GenerateGUID(false)
+-- Why the last failed batch failed. Its changes are lost until a full resync
+-- (Disconnect + Connect), so it is reported on every poll until then.
+local syncError: string? = nil
 local instanceCache: { [string]: Instance } = {}
 
 -- ---------- Theme ----------
@@ -735,10 +740,10 @@ local function pruneStale(validKeys: { [string]: boolean })
     table.clear(instanceCache)
 end
 
-local function applyBatch(resp)
+local function applyBatch(resp): (boolean, string?)
     local events = resp.events or {}
     if #events == 0 and not resp.full then
-        return
+        return true, nil
     end
 
     local recording = ChangeHistoryService:TryBeginRecording("ChainLink sync")
@@ -774,7 +779,9 @@ local function applyBatch(resp)
     end
     if not ok then
         logLine("Sync failed: " .. tostring(err), "error")
+        return false, tostring(err)
     end
+    return true, nil
 end
 
 -- ---------- Connection ----------
@@ -825,7 +832,16 @@ local function pollLoop(gen: number, baseUrl: string, token: string)
     local connected = false
     local backoff = 0
     while gen == generation do
-        local url = string.format("%s/changes?since=%d&session=%s", baseUrl, lastSeq, HttpService:UrlEncode(sessionId))
+        local url = string.format(
+            "%s/changes?since=%d&session=%s&client=%s",
+            baseUrl,
+            lastSeq,
+            HttpService:UrlEncode(sessionId),
+            clientId
+        )
+        if syncError then
+            url ..= "&error=" .. HttpService:UrlEncode(string.sub(syncError, 1, 300))
+        end
         local ok, code, body = pcall(httpGet, url, token)
         if gen ~= generation then
             return
@@ -841,7 +857,12 @@ local function pollLoop(gen: number, baseUrl: string, token: string)
             backoff = 0
             setStatus("connected", "Connected", "Syncing with " .. host)
             sessionId = body.sessionId
-            applyBatch(body)
+            local applied, err = applyBatch(body)
+            if not applied then
+                syncError = err
+            elseif body.full then
+                syncError = nil -- a full sync replaces everything, including what failed
+            end
             lastSeq = body.seq
             continue
         end
@@ -897,6 +918,7 @@ local function connect()
     running = true
     lastSeq = 0
     sessionId = ""
+    syncError = nil
     setStatus("busy", "Connecting…", hostOf(baseUrl))
     logLine("Connecting to " .. baseUrl, "dim")
     task.spawn(pollLoop, generation, baseUrl, token)

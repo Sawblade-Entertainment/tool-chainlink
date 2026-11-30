@@ -248,7 +248,77 @@ func handleSkills(args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to get current working directory: %w", err)
 	}
-	return installSkills(o, skillsTarget(o, home, cwd))
+	if err := installSkills(o, skillsTarget(o, home, cwd)); err != nil {
+		return err
+	}
+	if o.Project {
+		return writeAgentsSection(cwd)
+	}
+	return nil
+}
+
+// agentsTemplate is the ChainLink section `chainlink skills --project` puts in
+// the project's AGENTS.md, for agents that read AGENTS.md and to tell any agent
+// where the skills are.
+//
+//go:embed templates/AGENTS.md
+var agentsTemplate string
+
+const (
+	agentsFileName    = "AGENTS.md"
+	agentsStartMarker = "<!-- chainlink:start -->"
+	agentsEndMarker   = "<!-- chainlink:end -->"
+)
+
+// writeAgentsSection creates dir/AGENTS.md with the ChainLink section, or
+// adds the section to an existing AGENTS.md. A section already there (between
+// the markers) is replaced, so it follows the installed chainlink version;
+// the rest of the file is left as it is.
+func writeAgentsSection(dir string) error {
+	p := filepath.Join(dir, agentsFileName)
+	section := strings.TrimRight(agentsTemplate, "\n")
+	data, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := os.WriteFile(p, []byte(section+"\n"), 0644); err != nil {
+			return fmt.Errorf("failed to write %s: %w", p, err)
+		}
+		status("Created", sgrGreen, "%s", agentsFileName)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read %s: %w", p, err)
+	}
+
+	text := string(data)
+	start := strings.Index(text, agentsStartMarker)
+	end := strings.Index(text, agentsEndMarker)
+	var updated, verb string
+	switch {
+	case start < 0 && end < 0:
+		updated = strings.TrimRight(text, "\r\n")
+		if updated != "" {
+			updated += "\n\n"
+		}
+		updated += section + "\n"
+		verb = "Added"
+	case start >= 0 && end > start:
+		end += len(agentsEndMarker)
+		if text[start:end] == section {
+			status("Up to date", sgrBlue, "%s %s", agentsFileName, dim("(ChainLink section)"))
+			return nil
+		}
+		updated = text[:start] + section + text[end:]
+		verb = "Updated"
+	default:
+		warnf("%s has a broken ChainLink section (%s and %s are missing or out of order), so it was left alone",
+			agentsFileName, agentsStartMarker, agentsEndMarker)
+		return nil
+	}
+	if err := os.WriteFile(p, []byte(updated), 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", p, err)
+	}
+	status(verb, sgrGreen, "%s %s", agentsFileName, dim("(ChainLink section)"))
+	return nil
 }
 
 func installSkills(o skillsOptions, target string) error {

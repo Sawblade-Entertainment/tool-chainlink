@@ -318,7 +318,40 @@ func handleUpdate(args []string) error {
 		warnf("this chainlink is running from %s, not %s; make sure %s comes first on your PATH",
 			exe, dest, filepath.Dir(dest))
 	}
+
+	// The new binary bundles its own skills; installed copies still describe this one.
+	cwd, _ := os.Getwd()
+	for _, cmd := range staleSkillsCommands(home, cwd) {
+		hintf("Run `%s` to update the installed ChainLink skills to %s (this replaces local edits to them).", cmd, latest)
+	}
 	return nil
+}
+
+// staleSkillsCommands returns the `chainlink skills` commands that refresh
+// the bundled skills installed in ~/.claude/skills and in this project's
+// .claude/skills, for each place that has at least one of them.
+func staleSkillsCommands(home, cwd string) []string {
+	bundled, err := readSkills(bundledSkills)
+	if err != nil {
+		return nil
+	}
+	type place struct{ dir, cmd string }
+	global := skillsTarget(skillsOptions{}, home, cwd)
+	places := []place{{global, "chainlink skills --force"}}
+	// From the home folder, the project skills folder is the global one.
+	if project := skillsTarget(skillsOptions{Project: true}, home, cwd); cwd != "" && project != global {
+		places = append(places, place{project, "chainlink skills --project --force"})
+	}
+	var cmds []string
+	for _, p := range places {
+		for name := range bundled {
+			if _, err := os.Lstat(filepath.Join(p.dir, name, "SKILL.md")); err == nil {
+				cmds = append(cmds, p.cmd)
+				break
+			}
+		}
+	}
+	return cmds
 }
 
 // sameExecutable reports whether a and b are the same file, following symlinks.

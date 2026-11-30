@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -340,5 +341,43 @@ func TestHandleUpdateRejectsBadDownloads(t *testing.T) {
 func TestHandleUpdateRejectsArgs(t *testing.T) {
 	if err := handleUpdate([]string{"v1.0.0"}); err == nil {
 		t.Error("want error for positional argument")
+	}
+}
+
+func TestStaleSkillsCommands(t *testing.T) {
+	useSkills(t, testSkillFiles)
+	home, project := t.TempDir(), t.TempDir()
+	install := func(dir string) {
+		t.Helper()
+		p := filepath.Join(dir, ".claude", "skills", "vide")
+		if err := os.MkdirAll(p, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, "SKILL.md"), []byte("old"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := staleSkillsCommands(home, project); len(got) != 0 {
+		t.Fatalf("nothing installed: %v", got)
+	}
+	// A skill chainlink doesn't bundle doesn't count.
+	os.MkdirAll(filepath.Join(home, ".claude", "skills", "mine"), 0755)
+	os.WriteFile(filepath.Join(home, ".claude", "skills", "mine", "SKILL.md"), nil, 0644)
+	if got := staleSkillsCommands(home, project); len(got) != 0 {
+		t.Fatalf("only an unrelated skill: %v", got)
+	}
+
+	install(project)
+	if got := staleSkillsCommands(home, project); !slices.Equal(got, []string{"chainlink skills --project --force"}) {
+		t.Fatalf("project skills: %v", got)
+	}
+	install(home)
+	if got := staleSkillsCommands(home, project); !slices.Equal(got, []string{"chainlink skills --force", "chainlink skills --project --force"}) {
+		t.Fatalf("both: %v", got)
+	}
+	// Run from the home folder, both are the same folder.
+	if got := staleSkillsCommands(home, home); !slices.Equal(got, []string{"chainlink skills --force"}) {
+		t.Fatalf("from home: %v", got)
 	}
 }

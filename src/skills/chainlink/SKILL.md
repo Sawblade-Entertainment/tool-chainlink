@@ -17,6 +17,9 @@ Tool/package manager, Studio sync server, Open Cloud uploader and Luau flavor (b
 | `chainlink add scope/name@version --package` | Add a package |
 | `chainlink remove <name>` | Remove a tool or package |
 | `chainlink serve` | Live-sync server for the Studio plugin (port 8013) |
+| `chainlink check [--json] [paths]` | Type-check (luau-lsp, strict, with `use`/`new` resolved so module types flow) and lint (selene, when the project has `selene.toml`) without Studio; skips generated scripts (Blink output); prints `file:line:col: severity[code]: message` with the file's own line numbers; exit 1 on errors |
+| `chainlink status [--wait] [--timeout 30s] [--json]` | Whether the Studio plugin has applied every change `serve` has seen; exit 1 if not. `--wait` waits until it has |
+| `chainlink ui [--port N] [--no-open]` | Browser dashboard of the setup and project, with buttons for the fixes |
 | `chainlink build <out>` | Build a place (`.rbxl`/`.rbxlx`) or `src/` as a model (`.rbxm`/`.rbxmx`) |
 | `chainlink sourcemap [-o path]` | Sourcemap for luau-lsp |
 | `chainlink login [--api URL --token T]` | Registry auth (GitHub device flow, or store a token) |
@@ -25,11 +28,15 @@ Tool/package manager, Studio sync server, Open Cloud uploader and Luau flavor (b
 | `chainlink assets [--dry-run] [--api-key K]` | Upload new/changed files in `assets/` to Roblox |
 | `chainlink publish-place [--place ID] [--draft] [--api-key K] [file]` | Publish a `.rbxl`/`.rbxlx` (or, with no file, a build of this project) to `[Roblox] PlaceId` |
 | `chainlink self-install` | Install to `~/.chainlink/bin`, add to PATH, install Studio plugin |
+| `chainlink skills [names] [--project] [--path DIR] [--force]` | Install these skills to `~/.claude/skills` (`--project`: `./.claude/skills` plus a ChainLink section in `./AGENTS.md`) |
+| `chainlink update [--check] [--force]` | Update chainlink from GitHub releases (also refreshes the Studio plugin) |
+| `chainlink version` | Print the version |
 
 - Prefer `add`/`remove` over hand-editing; pin exact versions.
 - Flags go before positional arguments (`publish-place --draft game.rbxl`); flags after a file are treated as extra files.
 - Registry tokens and the Open Cloud key live in `~/.chainlink/auth.toml`; never print or commit them. Key order: `--api-key`, then `ROBLOX_API_KEY` (use in CI), then `auth.toml`.
 - `assets` and `publish-place` change live Roblox content: run `assets --dry-run` first and confirm with the user before uploading or publishing (`--draft` saves without publishing).
+- `serve` and `ui` run until stopped: start them in the background (or leave them to the user), never in the foreground.
 - **Tool proxying:** symlink the binary under a tool's name (`ln -s $(which chainlink) /usr/local/bin/selene`); running it resolves the version from `[Tools]` and auto-installs it.
 
 ## chain.toml
@@ -128,6 +135,15 @@ Put files under `assets/` and reference them with `asset "<path under assets/, f
 
 `chainlink assets` uploads only new or changed files and records `{ id, hash }` per path in `assets.lock.json`; a changed file gets a new ID. Commit the lock file. Never hard-code IDs that `asset` can supply. If an asset may not be uploaded yet, guard with `ReplicatedStorage:FindFirstChild("assets")` before calling `asset`.
 
+## Checking a change in Studio
+
+The user's Studio is usually already open and synced by a running `chainlink serve`; use it rather than building a place.
+
+1. Run `chainlink check <the files or folders you changed>` first and fix what it reports; it takes about a second and needs no Studio. Line numbers are the file's own. Errors in files you didn't touch were there before: mention them, don't fix them unasked. It uses `luau-lsp` from `[Tools]` (or a default version) and downloads Roblox's API types once a week.
+2. Save the files, then run `chainlink status --wait`. Exit 0 means Studio has applied every change. Otherwise it says why: serve not running, no plugin connected (ask the user to press Connect in the ChainLink plugin), or a sync failure (fix it, then the user reconnects the plugin to resync).
+3. Read the warnings it lists. "restart serve to apply them" means roots, `[Package] Name` or `src/init.luau` changed and serve must be restarted.
+4. Stop any running play test and start a new one; a running test keeps the old code. The plugin's warnings and sync errors appear in Studio's output prefixed `[ChainLink]`.
+
 ## Feature workflow
 
 1. Read `chain.toml` and neighbouring files; match their style (`local` vs bare globals, folder names).
@@ -135,4 +151,4 @@ Put files under `assets/` and reference them with `asset "<path under assets/, f
 3. Server logic in `server/*Service.luau`, client logic in `client/*Controller.luau`, shared code/data in `shared/`.
 4. Clone prefabs from `ServerStorage` in Services; author `.rbxmx` in Studio, not by hand.
 5. New images/sounds go in `assets/` and are referenced with `asset`; ask before running `chainlink assets`.
-6. Lint with the proxied tools, then `chainlink serve` and sync in Studio.
+6. Run `chainlink check`, then check it in Studio (above).
