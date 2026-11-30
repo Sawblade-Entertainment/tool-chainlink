@@ -2,6 +2,14 @@
 
 The build system provides a set of global "macros" (injected helper functions) that are prepended to Luau scripts when the source assigns from them (`x = use ...`, `part.Texture = asset ...`). A bare call whose result is not assigned does not inject the macro.
 
+## Line numbers
+
+Injected macros, and the `local mod = {}` that wraps Services and Controllers, go on the script's first line, ahead of your own first line, so they never push your code down. The only lines added above your code are the `--!strict`, `--!native` and `--!optimize 2` header. An error at line N in Studio's Output is therefore line N - 3 of your file.
+
+The header is skipped when a file already starts with `--!strict` and nothing is injected into it (it uses no macro and is not a wrapped Service or Controller). Its line numbers match the file exactly.
+
+Because the macros themselves are on that first line, an error raised inside one (a module that fails to load through `use`, or an "Infinite yield possible" warning from its `WaitForChild`) is reported at line 4 in a frame named `use`, `new` or `asset`. That frame is the macro, not line 1 of your file: the next frame in the stack trace is the line that called it.
+
 ## Injected Globals
 
 ### `use "module"`

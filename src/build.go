@@ -39,11 +39,25 @@ var (
 	assetGlobal string
 )
 
-// InjectGlobals is ordered so the generated prelude is deterministic.
+// InjectGlobals is ordered so the generated prelude is deterministic. Each
+// Body is a single line (see parseScript).
 var InjectGlobals = []injectedGlobal{
-	{"use", useGlobal},
-	{"new", newGlobal},
-	{"asset", assetGlobal},
+	{"use", luauOneLine(useGlobal)},
+	{"new", luauOneLine(newGlobal)},
+	{"asset", luauOneLine(assetGlobal)},
+}
+
+// luauOneLine joins a Luau snippet's lines with spaces. It is only safe for
+// snippets without comments or multi-line strings, where a newline is just
+// whitespace; TestInjectGlobalsOneLine checks the globals templates for that.
+func luauOneLine(s string) string {
+	var parts []string
+	for line := range strings.SplitSeq(s, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			parts = append(parts, line)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 func NewBuilder(cfg ProjectConfig, root string) *Builder {
@@ -282,20 +296,27 @@ func assignsFrom(source, name string) bool {
 	}
 }
 
+// parseScript turns a .luau/.lua file into the Source Studio gets. Everything
+// it injects before the file's code (the macro helpers and a Service's or
+// Controller's `local mod = {}`) shares the file's first line, so the only
+// lines added above the code are addLuauHeader's: line N of the file is line
+// N+3 in Studio, or line N when the file starts with --!strict and nothing is
+// injected. Each injected statement ends in ';' so a first line starting with
+// '(' is not read as a call on it.
 func parseScript(cfg ProjectConfig, source string, fullRel string) string {
-	if !cfg.DisableBootstrap && (strings.Contains(fullRel, "Controller.lua") || strings.Contains(fullRel, "Service.lua")) {
-		// Blank lines are kept so multi-line strings stay intact.
-		source = "local mod = {}\n" + source + "\nreturn mod"
-	}
-
-	var prelude string
+	var prefix strings.Builder
 	for _, g := range InjectGlobals {
 		if assignsFrom(source, g.Name) {
-			prelude += g.Body
+			prefix.WriteString(g.Body)
+			prefix.WriteString("; ")
 		}
 	}
-
-	return addLuauHeader(prelude + source)
+	if !cfg.DisableBootstrap && (strings.Contains(fullRel, "Controller.lua") || strings.Contains(fullRel, "Service.lua")) {
+		prefix.WriteString("local mod = {}; ")
+		// On its own line so a trailing comment can't swallow it.
+		source += "\nreturn mod"
+	}
+	return addLuauHeader(prefix.String() + source)
 }
 
 // jsonSource converts a .json file to ModuleScript source.

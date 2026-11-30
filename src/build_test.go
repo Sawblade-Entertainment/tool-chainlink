@@ -352,11 +352,15 @@ func TestParseScript(t *testing.T) {
 	off := ProjectConfig{DisableBootstrap: true}
 
 	got := parseScript(on, "print(1)", "server/FooService.luau")
-	if want := header + "local mod = {}\nprint(1)\nreturn mod"; got != want {
+	if want := header + "local mod = {}; print(1)\nreturn mod"; got != want {
 		t.Errorf("service wrap:\n%q\nwant\n%q", got, want)
 	}
-	if got := parseScript(on, "x", "client/BarController.lua"); !strings.Contains(got, "local mod = {}\nx\nreturn mod") {
+	if got := parseScript(on, "x", "client/BarController.lua"); !strings.Contains(got, "local mod = {}; x\nreturn mod") {
 		t.Errorf("controller not wrapped: %q", got)
+	}
+	// A trailing line comment must not swallow the return.
+	if got := parseScript(on, "print(1) -- done", "server/FooService.luau"); !strings.HasSuffix(got, "-- done\nreturn mod") {
+		t.Errorf("return mod not on its own line: %q", got)
 	}
 	if got := parseScript(off, "print(1)", "server/FooService.luau"); got != header+"print(1)" {
 		t.Errorf("wrapped with bootstrap disabled: %q", got)
@@ -401,6 +405,61 @@ func TestParseScriptInjectGlobals(t *testing.T) {
 		}
 		if !strings.HasSuffix(got, tt.src) {
 			t.Errorf("source not preserved at end: %q", got)
+		}
+	}
+}
+
+// Studio reports errors by line, so injected code must not push the file's
+// lines down: they move by exactly the 3-line header, or not at all.
+func TestParseScriptKeepsLineNumbers(t *testing.T) {
+	const marker = "error('line 3')"
+	body := "\n\n" + marker + "\nlocal z = 1"
+	tests := []struct {
+		name, src, rel string
+		cfg            ProjectConfig
+		offset         int
+	}{
+		{"plain module", "local x = 1" + body, "shared/M.luau", ProjectConfig{}, 3},
+		{"all macros in a service", "local P = use \"Players\"\nlocal p = new \"Part\"\n" + marker + "\nlocal i = asset \"a.png\"", "server/DataService.luau", ProjectConfig{}, 3},
+		{"controller", "local x = 1" + body, "client/InputController.luau", ProjectConfig{}, 3},
+		{"service, bootstrap disabled", "local x = use \"Players\"" + body, "server/DataService.luau", ProjectConfig{DisableBootstrap: true}, 3},
+		{"own --!strict, nothing injected", "--!strict" + body, "shared/M.luau", ProjectConfig{}, 0},
+		{"own --!strict in a service", "--!strict" + body, "server/DataService.luau", ProjectConfig{}, 3},
+		{"first line starts with (", "(function() end)()" + body, "server/DataService.luau", ProjectConfig{}, 3},
+	}
+	for _, tt := range tests {
+		got := strings.Split(parseScript(tt.cfg, tt.src, tt.rel), "\n")
+		want := 3 + tt.offset // the marker is on line 3 of every src
+		if len(got) < want || got[want-1] != marker {
+			t.Errorf("%s: line 3 of the file should be line %d of the output, got:\n%s", tt.name, want, strings.Join(got, "\n"))
+		}
+	}
+}
+
+// luauOneLine treats newlines as whitespace, which is only true while the
+// globals templates have no comments or multi-line strings. A line starting
+// with '(' or '[' would also be read as a call or index on the line before.
+func TestInjectGlobalsOneLine(t *testing.T) {
+	raw := map[string]string{"use": useGlobal, "new": newGlobal, "asset": assetGlobal}
+	for _, g := range InjectGlobals {
+		src, ok := raw[g.Name]
+		if !ok {
+			t.Errorf("no template registered for %s", g.Name)
+			continue
+		}
+		if strings.Contains(src, "--") || strings.Contains(src, "[[") || strings.Contains(src, "[=") {
+			t.Errorf("templates/globals/%s.luau has a comment or long string; luauOneLine would break it", g.Name)
+		}
+		for line := range strings.SplitSeq(src, "\n") {
+			if l := strings.TrimSpace(line); strings.HasPrefix(l, "(") || strings.HasPrefix(l, "[") {
+				t.Errorf("templates/globals/%s.luau has a line starting with %q, which changes meaning when joined", g.Name, l[:1])
+			}
+		}
+		if strings.Contains(g.Body, "\n") {
+			t.Errorf("%s body is not one line: %q", g.Name, g.Body)
+		}
+		if !strings.HasPrefix(g.Body, "function "+g.Name+"(") || !strings.HasSuffix(g.Body, " end") {
+			t.Errorf("%s body = %q", g.Name, g.Body)
 		}
 	}
 }
@@ -981,7 +1040,7 @@ func TestInitTemplateBuilds(t *testing.T) {
 	}
 
 	src := buildSource(t, buildFind(t, b.top, "ServerScriptService", "init", "ExampleService"))
-	if !strings.Contains(src, useGlobal) || !strings.Contains(src, assetGlobal) {
+	if !strings.Contains(src, luauOneLine(useGlobal)) || !strings.Contains(src, luauOneLine(assetGlobal)) {
 		t.Error("ExampleService is missing the use or asset macro")
 	}
 

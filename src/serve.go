@@ -570,7 +570,7 @@ func (s *Server) fileEvent(rel string, op string) (Event, bool) {
 	c := classify(cfg, rel, false)
 	if !c.Syncable {
 		if op != "DELETE" && isShadowedRootInit(cfg, rel) {
-			log.Printf("%s %s is ignored because the embedded bootstrap is enabled (set disable_bootstrap = true in %s to use it)", logWarn(), rel, chainTomlName)
+			log.Printf("%s %s is ignored because the embedded bootstrap is enabled (set DisableBootstrap = true in %s to use it)", logWarn(), rel, chainTomlName)
 		}
 		return Event{}, false
 	}
@@ -1202,7 +1202,7 @@ func (s *Server) reloadPackages() {
 	s.queue.Push(events...)
 }
 
-// bootstrapToggleEvents re-parents server/ and client/ after disable_bootstrap changes.
+// bootstrapToggleEvents re-parents server/ and client/ after DisableBootstrap changes.
 // Must be called after s.cfg has been updated.
 func (s *Server) bootstrapToggleEvents(oldCfg ProjectConfig) []Event {
 	newCfg := s.conf()

@@ -215,11 +215,12 @@ func TestBuildIncludesAssetModule(t *testing.T) {
 
 func TestParseScriptInjectsAsset(t *testing.T) {
 	cfg := ProjectConfig{DisableBootstrap: true}
+	body := luauOneLine(assetGlobal)
 	got := parseScript(cfg, `local icon = asset "ui/icon.png"`, "shared/M.luau")
-	if !strings.Contains(got, assetGlobal) {
+	if !strings.Contains(got, body) {
 		t.Errorf("asset macro not injected: %q", got)
 	}
-	if got := parseScript(cfg, `local x = assets.y`, "shared/M.luau"); strings.Contains(got, assetGlobal) {
+	if got := parseScript(cfg, `local x = assets.y`, "shared/M.luau"); strings.Contains(got, body) {
 		t.Error("asset macro injected for '= assets'")
 	}
 }
