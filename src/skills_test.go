@@ -13,17 +13,17 @@ import (
 )
 
 var testSkillFiles = map[string]string{
-	"chainlink/SKILL.md":           "---\nname: chainlink\n---\nv1",
-	"vide/SKILL.md":                "---\nname: vide\n---\nv1",
-	"vide/references/api.md":       "api v1",
-	"vide/.DS_Store":               "finder junk",
-	"roblox-builder/SKILL.md":      "builder",
-	"roblox-builder/build.py":      "print('hi')",
-	"roblox-builder/__init__.py":   "",
+	"chnlk/SKILL.md":               "---\nname: chnlk\n---\nv1",
+	"chnlk-vide/SKILL.md":          "---\nname: chnlk-vide\n---\nv1",
+	"chnlk-vide/references/api.md": "api v1",
+	"chnlk-vide/.DS_Store":         "finder junk",
+	"chnlk-builder/SKILL.md":       "builder",
+	"chnlk-builder/build.py":       "print('hi')",
+	"chnlk-builder/__init__.py":    "",
 	"not-a-skill/notes.md":         "no SKILL.md here",
 	".hidden/SKILL.md":             "hidden",
 	"README.md":                    "not a skill folder",
-	"chainlink/scripts/run_me.lua": "print(1)",
+	"chnlk/scripts/run_me.lua":     "print(1)",
 }
 
 // useSkills makes installSkills read files (paths under the skills root).
@@ -77,13 +77,16 @@ func TestBundledSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"chainlink", "chainlink-model", "blink", "vide", "roblox-ui-design"} {
+	for _, want := range []string{"chnlk", "chnlk-blink", "chnlk-vide", "chnlk-ui-design"} {
 		if skills[want] == nil {
 			t.Errorf("bundled skills are missing %s (have %v)", want, slices.Sorted(maps.Keys(skills)))
 		}
 	}
 	for name, files := range skills {
-		if !strings.Contains(string(files["SKILL.md"]), "name: "+name) {
+		if name != "chnlk" && !strings.HasPrefix(name, "chnlk-") {
+			t.Errorf("bundled skill %s should be named chnlk or chnlk-*", name)
+		}
+		if !strings.Contains(string(files["SKILL.md"]), "\nname: "+name+"\n") {
 			t.Errorf("%s/SKILL.md does not declare name: %s", name, name)
 		}
 		for rel := range files {
@@ -92,17 +95,98 @@ func TestBundledSkills(t *testing.T) {
 			}
 		}
 	}
-	if skills["chainlink-model"]["scripts/clmodel.py"] == nil {
-		t.Error("nested skill files should be bundled")
+	for old, r := range retiredSkills {
+		if skills[old] != nil {
+			t.Errorf("%s is bundled and retired", old)
+		}
+		if r.replacement != "" && skills[r.replacement] == nil {
+			t.Errorf("retired %s is replaced by %s, which is not bundled", old, r.replacement)
+		}
+	}
+}
+
+// TestSkillDigest pins skillDigest: retiredSkills holds digests of released
+// skills, so changing how it hashes would stop old copies being recognised.
+func TestSkillDigest(t *testing.T) {
+	files := skillFiles{"SKILL.md": []byte("---\nname: x\n---\n"), "references/a.md": []byte("a")}
+	if got, want := skillDigest(files), "24b54ef0f6527a1f8329872cd979935c8c6fa99979673cdc0520e63facf5767c"; got != want {
+		t.Errorf("skillDigest = %s, want %s", got, want)
+	}
+	// The path/content boundary is part of the hash.
+	if skillDigest(skillFiles{"ab": []byte("c")}) == skillDigest(skillFiles{"a": []byte("bc")}) {
+		t.Error("different files hash the same")
+	}
+}
+
+func TestInstallSkillsRemovesRetired(t *testing.T) {
+	useSkills(t, testSkillFiles)
+	shipped := skillFiles{"SKILL.md": []byte("old release"), "references/r.md": []byte("ref")}
+	old := retiredSkills
+	retiredSkills = map[string]retiredSkill{
+		"renamed":   {"chnlk-vide", []string{"other version", skillDigest(shipped)}},
+		"dropped":   {"", []string{skillDigest(shipped)}},
+		"edited":    {"chnlk", []string{skillDigest(shipped)}},
+		"linked":    {"chnlk", []string{skillDigest(shipped)}},
+		"elsewhere": {"chnlk", []string{skillDigest(shipped)}},
+	}
+	t.Cleanup(func() { retiredSkills = old })
+
+	target := t.TempDir()
+	put := func(dir string, files skillFiles) {
+		t.Helper()
+		for rel, data := range files {
+			p := filepath.Join(dir, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, data, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	put(filepath.Join(target, "renamed"), shipped)
+	put(filepath.Join(target, "renamed"), skillFiles{".DS_Store": []byte("x")}) // Finder metadata isn't an edit
+	put(filepath.Join(target, "dropped"), shipped)
+	edited := maps.Clone(shipped)
+	edited["notes.md"] = []byte("mine")
+	put(filepath.Join(target, "edited"), edited)
+	linkTarget := filepath.Join(t.TempDir(), "checkout")
+	put(linkTarget, shipped)
+	linked := os.Symlink(linkTarget, filepath.Join(target, "linked")) == nil
+
+	// Installing one skill only removes what it replaces.
+	if err := installSkills(skillsOptions{Names: []string{"chnlk-vide"}}, target); err != nil {
+		t.Fatal(err)
+	}
+	withLink := func(names ...string) []string {
+		if linked {
+			names = append(names, "linked")
+		}
+		return names
+	}
+	if got, want := dirNames(t, target), withLink("chnlk-vide", "dropped", "edited"); !slices.Equal(got, want) {
+		t.Fatalf("after installing chnlk-vide: %v, want %v", got, want)
+	}
+
+	// Installing everything removes every unchanged retired copy, keeps the
+	// edited one and the link, and leaves the link's target alone.
+	if err := installSkills(skillsOptions{}, target); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := dirNames(t, target), withLink("chnlk", "chnlk-builder", "chnlk-vide", "edited"); !slices.Equal(got, want) {
+		t.Errorf("after installing all: %v, want %v", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(linkTarget, "SKILL.md")); err != nil {
+		t.Errorf("the link's target was touched: %v", err)
 	}
 }
 
 func TestParseSkillsArgs(t *testing.T) {
-	o, err := parseSkillsArgs([]string{"vide", "--project", "chainlink", "-force"})
+	o, err := parseSkillsArgs([]string{"chnlk-vide", "--project", "chnlk", "-force"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !o.Project || !o.Force || o.Path != "" || !slices.Equal(o.Names, []string{"vide", "chainlink"}) {
+	if !o.Project || !o.Force || o.Path != "" || !slices.Equal(o.Names, []string{"chnlk-vide", "chnlk"}) {
 		t.Errorf("got %+v", o)
 	}
 
@@ -149,16 +233,16 @@ func TestReadSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := slices.Sorted(maps.Keys(skills)), []string{"chainlink", "roblox-builder", "vide"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(skills)), []string{"chnlk", "chnlk-builder", "chnlk-vide"}; !slices.Equal(got, want) {
 		t.Errorf("skills = %v, want %v", got, want)
 	}
-	if string(skills["vide"]["references/api.md"]) != "api v1" {
+	if string(skills["chnlk-vide"]["references/api.md"]) != "api v1" {
 		t.Error("nested skill files should be included")
 	}
-	if _, ok := skills["vide"][".DS_Store"]; ok {
+	if _, ok := skills["chnlk-vide"][".DS_Store"]; ok {
 		t.Error(".DS_Store should be left out")
 	}
-	if _, ok := skills["roblox-builder"]["__init__.py"]; !ok {
+	if _, ok := skills["chnlk-builder"]["__init__.py"]; !ok {
 		t.Error("empty and underscore-prefixed files should be included")
 	}
 }
@@ -170,20 +254,20 @@ func TestInstallSkillsFreshAndRerun(t *testing.T) {
 	if err := installSkills(skillsOptions{}, target); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := dirNames(t, target), []string{"chainlink", "roblox-builder", "vide"}; !slices.Equal(got, want) {
+	if got, want := dirNames(t, target), []string{"chnlk", "chnlk-builder", "chnlk-vide"}; !slices.Equal(got, want) {
 		t.Fatalf("installed %v, want %v (no temp folders left behind)", got, want)
 	}
-	vide := readTree(t, filepath.Join(target, "vide"))
-	want := map[string]string{"SKILL.md": testSkillFiles["vide/SKILL.md"], "references/api.md": "api v1"}
+	vide := readTree(t, filepath.Join(target, "chnlk-vide"))
+	want := map[string]string{"SKILL.md": testSkillFiles["chnlk-vide/SKILL.md"], "references/api.md": "api v1"}
 	if !maps.Equal(vide, want) {
 		t.Errorf("vide = %v, want %v", vide, want)
 	}
 
 	// Running again with identical content changes nothing, and Finder
 	// metadata doesn't count as a local change.
-	os.WriteFile(filepath.Join(target, "vide", ".DS_Store"), []byte("x"), 0644)
+	os.WriteFile(filepath.Join(target, "chnlk-vide", ".DS_Store"), []byte("x"), 0644)
 	skills, _ := readSkills(bundledSkills)
-	if same, err := skillMatches(filepath.Join(target, "vide"), skills["vide"]); err != nil || !same {
+	if same, err := skillMatches(filepath.Join(target, "chnlk-vide"), skills["chnlk-vide"]); err != nil || !same {
 		t.Errorf("skillMatches with .DS_Store = %v, %v; want true", same, err)
 	}
 	if err := installSkills(skillsOptions{}, target); err != nil {
@@ -199,14 +283,14 @@ func TestInstallSkillsSkipsChangedUnlessForced(t *testing.T) {
 	}
 
 	// A local edit and an extra file are both kept without --force.
-	edited := filepath.Join(target, "chainlink", "SKILL.md")
+	edited := filepath.Join(target, "chnlk", "SKILL.md")
 	os.WriteFile(edited, []byte("my edits"), 0644)
-	extra := filepath.Join(target, "vide", "mine.md")
+	extra := filepath.Join(target, "chnlk-vide", "mine.md")
 	os.WriteFile(extra, []byte("mine"), 0644)
 
-	// A newer chainlink also changes roblox-builder, which is untouched locally.
+	// A newer chainlink also changes chnlk-builder, which is untouched locally.
 	updated := maps.Clone(testSkillFiles)
-	updated["roblox-builder/SKILL.md"] = "builder v2"
+	updated["chnlk-builder/SKILL.md"] = "builder v2"
 	useSkills(t, updated)
 
 	if err := installSkills(skillsOptions{}, target); err != nil {
@@ -218,21 +302,21 @@ func TestInstallSkillsSkipsChangedUnlessForced(t *testing.T) {
 	if _, err := os.Stat(extra); err != nil {
 		t.Errorf("extra file was removed: %v", err)
 	}
-	if data, _ := os.ReadFile(filepath.Join(target, "roblox-builder", "SKILL.md")); string(data) != "builder" {
+	if data, _ := os.ReadFile(filepath.Join(target, "chnlk-builder", "SKILL.md")); string(data) != "builder" {
 		t.Errorf("an existing skill was replaced without --force: %q", data)
 	}
 
 	if err := installSkills(skillsOptions{Force: true}, target); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(edited); string(data) != testSkillFiles["chainlink/SKILL.md"] {
+	if data, _ := os.ReadFile(edited); string(data) != testSkillFiles["chnlk/SKILL.md"] {
 		t.Errorf("--force did not replace the edited skill: %q", data)
 	}
 	if _, err := os.Stat(extra); !os.IsNotExist(err) {
 		t.Errorf("--force should replace the whole folder, extra file stat = %v", err)
 	}
-	if data, _ := os.ReadFile(filepath.Join(target, "roblox-builder", "SKILL.md")); string(data) != "builder v2" {
-		t.Errorf("--force did not update roblox-builder: %q", data)
+	if data, _ := os.ReadFile(filepath.Join(target, "chnlk-builder", "SKILL.md")); string(data) != "builder v2" {
+		t.Errorf("--force did not update chnlk-builder: %q", data)
 	}
 	for _, name := range dirNames(t, target) {
 		if strings.HasPrefix(name, ".") {
@@ -245,15 +329,15 @@ func TestInstallSkillsNamed(t *testing.T) {
 	useSkills(t, testSkillFiles)
 	target := t.TempDir()
 
-	if err := installSkills(skillsOptions{Names: []string{"vide", "vide"}}, target); err != nil {
+	if err := installSkills(skillsOptions{Names: []string{"chnlk-vide", "chnlk-vide"}}, target); err != nil {
 		t.Fatal(err)
 	}
-	if got := dirNames(t, target); !slices.Equal(got, []string{"vide"}) {
+	if got := dirNames(t, target); !slices.Equal(got, []string{"chnlk-vide"}) {
 		t.Errorf("installed %v, want only vide", got)
 	}
 
-	err := installSkills(skillsOptions{Names: []string{"vide", "nope", "not-a-skill"}}, target)
-	if err == nil || !strings.Contains(err.Error(), "nope, not-a-skill") || !strings.Contains(err.Error(), "available: chainlink, roblox-builder, vide") {
+	err := installSkills(skillsOptions{Names: []string{"chnlk-vide", "nope", "not-a-skill"}}, target)
+	if err == nil || !strings.Contains(err.Error(), "nope, not-a-skill") || !strings.Contains(err.Error(), "available: chnlk, chnlk-builder, chnlk-vide") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -263,17 +347,17 @@ func TestInstallSkillsForceReplacesSymlinkNotItsTarget(t *testing.T) {
 	target := t.TempDir()
 
 	// A skill installed with the suite's `install.sh --link`, pointing into a checkout.
-	checkout := filepath.Join(t.TempDir(), "vide")
+	checkout := filepath.Join(t.TempDir(), "chnlk-vide")
 	os.MkdirAll(checkout, 0755)
 	os.WriteFile(filepath.Join(checkout, "SKILL.md"), []byte("work in progress"), 0644)
-	if err := os.Symlink(checkout, filepath.Join(target, "vide")); err != nil {
+	if err := os.Symlink(checkout, filepath.Join(target, "chnlk-vide")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
-	if err := installSkills(skillsOptions{Force: true, Names: []string{"vide"}}, target); err != nil {
+	if err := installSkills(skillsOptions{Force: true, Names: []string{"chnlk-vide"}}, target); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Lstat(filepath.Join(target, "vide"))
+	info, err := os.Lstat(filepath.Join(target, "chnlk-vide"))
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		t.Fatalf("vide should now be a real folder: %v, %v", info, err)
 	}
@@ -321,7 +405,7 @@ func TestAgentsTemplateHasMarkers(t *testing.T) {
 
 func TestSkillsProjectWritesAgents(t *testing.T) {
 	dir := skillsInProject(t, "--project")
-	if _, err := os.Stat(filepath.Join(dir, ".claude", "skills", "chainlink", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, ".claude", "skills", "chnlk", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, agentsFileName))
@@ -383,7 +467,7 @@ func TestWriteAgentsSectionExistingFile(t *testing.T) {
 // TestChainlinkSkillListsEveryCommand keeps the bundled chainlink skill's CLI
 // table in step with `chainlink help`, so agents learn about new commands.
 func TestChainlinkSkillListsEveryCommand(t *testing.T) {
-	data, err := fs.ReadFile(bundledSkillsFS, "skills/chainlink/SKILL.md")
+	data, err := fs.ReadFile(bundledSkillsFS, "skills/chnlk/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +478,7 @@ func TestChainlinkSkillListsEveryCommand(t *testing.T) {
 			continue
 		}
 		if !strings.Contains(skill, "| `chainlink "+cmd+"`") && !strings.Contains(skill, "| `chainlink "+cmd+" ") {
-			t.Errorf("skills/chainlink/SKILL.md has no CLI table row for `chainlink %s`", cmd)
+			t.Errorf("skills/chnlk/SKILL.md has no CLI table row for `chainlink %s`", cmd)
 		}
 	}
 }

@@ -2,7 +2,7 @@
 <!-- Written by `chainlink skills --project`, which replaces everything between these markers when it runs again. -->
 ## ChainLink
 
-This is a Roblox project built with ChainLink (https://github.com/Sawblade-Entertainment/tool-chainlink): a tool and package manager, a sync server for Roblox Studio and a Luau flavor. Read the `chainlink` skill in `.claude/skills/chainlink/SKILL.md` before changing code. The other skills in `.claude/skills/` cover Roblox topics such as UI, networking, security and testing.
+This is a Roblox project built with ChainLink (https://github.com/Sawblade-Entertainment/tool-chainlink): a tool and package manager, a sync server for Roblox Studio and a Luau flavor. Read the `chnlk` skill in `.claude/skills/chnlk/SKILL.md` before changing code. The other `chnlk-*` skills in `.claude/skills/` cover Roblox topics such as UI, networking, security and testing.
 
 - `chain.toml` lists the project's tools and packages. Change them with `chainlink add` and `chainlink remove`, then run `chainlink install -y`.
 - `chainlink serve` syncs `client/`, `server/`, `shared/`, `prefab/` (and `src/`) into Studio. Edit the files on disk: edits made to synced scripts in Studio are lost the next time the file syncs.

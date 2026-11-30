@@ -1,6 +1,6 @@
 ---
-name: roblox-testing
-description: Roblox testing guidance for ChainLink projects. Use when the user wants to test a feature, write unit tests (Jest-Lua, TestEZ, Lune), run a local multi-client server from Studio's Test tab (Clients and Servers, N players) or Team Test, simulate latency, build bots or dummy players for PvP/combat testing, soak-test for leaks, test purchases, DataStores, rejoin or leave mid-action, drive play tests through the Roblox Studio MCP, or check a build before publishing a place. Accounts for ChainLink's Luau flavor: which test code gets the use/new/asset macros and Service wrapping, and which must be plain Luau.
+name: chnlk-testing
+description: Testing Roblox games built with ChainLink. Use when the user wants to test a feature in a project with a chain.toml, write or place unit tests (Jest-Lua, TestEZ, Lune), run a local multi-client server or Team Test, build bots or dummy players for PvP testing, test purchases, DataStores, rejoin or leave mid-action, drive play tests through the Roblox Studio MCP, or check a build before publishing a place. Covers what ChainLink changes: where specs live on disk, which test code gets the use/new/asset macros and Service wrapping and which must be plain Luau, and how the bootstrapper affects tests. Use alongside the Studio MCP's rbx-unit-test (writing and running unit tests) and rbx-network-simulator (latency) skills.
 ---
 
 # Roblox Testing
@@ -65,7 +65,7 @@ Rules that follow from that:
 - **`asset` errors in places whose assets aren't uploaded.** A fresh test
   place, a fork without `assets.lock.json`, or CI builds will error at the
   first `asset` call. Commit the lock file, or guard with
-  `ReplicatedStorage:FindFirstChild("assets")` as the `chainlink` skill
+  `ReplicatedStorage:FindFirstChild("assets")` as the `chnlk` skill
   describes.
 - **Specs run under the prepended `--!strict`**, so test helpers and mocks
   must type-check like game code (cast mocks with `:: any` deliberately, not
@@ -73,23 +73,34 @@ Rules that follow from that:
 
 ## 3. Unit tests
 
-- **Match what the project already uses.** Look for an existing test folder,
-  a `*.spec.luau`/`*.test.luau` naming scheme, or a test runner in
-  `chain.toml` before adding anything.
-- If there is none, add one as a package with `chainlink add scope/name@version --package`
-  then `chainlink install` (Jest-Lua is the maintained option; TestEZ is
-  older but common). Pin the version and check its README for the entry-point
-  API instead of writing it from memory. Package names must be lowercase so
-  `use` resolves them as packages.
+Follow the Studio MCP's `rbx-unit-test` skill for test design (test the
+contract, one behavior per case, stubs for DataStores and time), detecting
+the project's framework, and running the suite in Play. What changes in a
+ChainLink project:
+
+- **Write specs, mocks and any harness as files on disk**, never with
+  `multi_edit` in Studio. Scripts made in Studio are not in the repo, and
+  synced ones are overwritten on the next sync. After writing them, run
+  `chainlink check` and `chainlink status --wait`, then start Play.
+- **Where they go.** Follow the project's existing layout and naming
+  (`*.spec.luau`, `*.test.luau`, a runner in `chain.toml`). For
+  `rbx-unit-test`'s built-in harness, put `RunUnitTest.luau` and
+  `Cases/<Module>_Test.luau` under `prefab/UnitTest/`: `prefab/` syncs to
+  `ServerStorage`, so they land at `ServerStorage.UnitTest` where the
+  harness expects them, server-only. Skip its `UnitTestRunner` Script (a
+  Script can't be synced disabled, so it would run on every Play) and run
+  the suite with `execute_luau` instead.
+- Specs under `shared/` or `src/` sync to `ReplicatedStorage` and ship to
+  clients. `chainlink.json` `roots` replace the default roots rather than
+  adding to them, so a separate test root means listing every root.
+- **Adding a framework**: `chainlink add scope/name@version --package`, then
+  `chainlink install` (Jest-Lua is the maintained option; TestEZ is older
+  but common). Pin the version and read its README for the entry point.
+  Package names must be lowercase so `use` resolves them as packages.
 - **Lune** runs Luau outside Roblox, so leaf modules that never touch Roblox
   APIs or ChainLink macros can be tested from the terminal and in CI (see
   section 2). Add it under `[Tools]`; keep those modules free of `use`,
   `mod`, `Instance`, `game` and `task.wait`.
-- Spec files under `shared/` or `src/` sync into the game and ship to
-  clients. Keep them in a test-only root (a `chainlink.json` `roots` entry
-  you use for test builds) or accept that cost knowingly.
-- Test edge values, not just the happy path: 0, negative, max, nil, empty
-  table, a value one past a bound.
 
 ```lua
 -- shared/combat/Damage.spec.luau: in-Studio runner (Jest-Lua style; follow the project's runner)
@@ -128,15 +139,14 @@ window and one window per client; **Cleanup** closes them all.
 
 ### Simulated latency
 
-Studio Settings → **Network** has an incoming replication lag setting
-(*Incoming Replication Lag*, in seconds; confirm the name in your Studio
-version). It delays what each Studio client receives, so it affects every
-test window. Test at **0.1-0.25 s** (100-250 ms) for normal play and once at
-~0.5 s for the worst case. Reset it to 0 afterwards.
+Add latency, jitter and packet loss with the Studio MCP's
+`rbx-network-simulator` skill: test normal play at a 4G/LTE preset and the
+worst case at 3G, and reset it afterwards (the settings persist across
+Studio restarts).
 
 What to look for with lag on: double-firing buttons, UI that shows success
-before the server confirms, hits that land on screen but not on the server
-(see `roblox-combat`), and client predictions that snap back.
+before the server confirms, hits that land on screen but not on the server,
+and client predictions that snap back.
 
 ## 5. Bots for PvP
 
@@ -179,7 +189,7 @@ Scripted scenarios worth keeping:
 | Strafer | Moves side to side at run speed | Lag compensation, hitbox rewind |
 | Peeker | Steps out of cover, shoots, steps back | Peeker's advantage, rewind limits |
 | Spammer | Calls `requestAttack` faster than the cooldown | Cooldowns, rate limits |
-| Cheater | Sends invalid input (see below) | `roblox-security` validation |
+| Cheater | Sends invalid input (see below) | `chnlk-security` validation |
 
 **Cheater testing needs a real client**, because Blink bounds and remote
 decoding only run on the network path. In a test client, add a debug-only
@@ -206,7 +216,7 @@ reproduce it.
   test place/universe or a key prefix, never live player data. Simulate
   failures by making the store wrapper error on a flag; the game must retry or
   refuse to save, never overwrite good data with defaults.
-- **Purchases**: Studio test purchases are free. Run the `roblox-monetization`
+- **Purchases**: Studio test purchases are free. Run the `chnlk-monetization`
   cases: player leaves before the receipt, save fails, `ProcessReceipt` called
   twice with the same `PurchaseId`.
 - **Character death/respawn** during every ability and UI state.
@@ -214,15 +224,15 @@ reproduce it.
 ## 7. Soak test for leaks
 
 Run a local server with bots fighting (or rounds cycling) for 15-30 minutes
-while clients join and leave. In the Developer Console (F9) → Memory, watch
-`Instances` and `PlaceScriptMemory` on server and client: they should plateau.
-Steady growth per round or per join is a leak; see `roblox-performance` for
-the usual causes.
+while clients join and leave, and watch memory on server and client (the
+Studio MCP's `rbx-scene-analysis` skill, or Developer Console → Memory):
+it should plateau. Steady growth per round or per join is a leak; see
+`chnlk-performance` for the usual causes.
 
 ## 8. Driving play tests through the Studio MCP
 
 When a Roblox Studio MCP server is connected, Claude can run the loop itself
-instead of asking the user to click: check Studio state, start a play
+instead of asking the user to click: `chainlink status --wait`, start a play
 session, run Luau in the server or client context (spawn bots, call Service
 APIs, assert on state), read the console output, then stop play. That Luau
 is **not** run through ChainLink: write plain `require(...)` /
@@ -230,7 +240,9 @@ is **not** run through ChainLink: write plain `require(...)` /
 public functions instead of re-running their lifecycle (section 2). Prefer
 assertions that print a clear `PASS`/`FAIL` line so the console is easy to
 read. Always stop play and clean up spawned instances at the end, and never
-save the place with test bots in it.
+save the place with test bots in it. For breakpoints and stepping, the
+Studio MCP's `rbx-debug` skill applies; set them at Studio line numbers
+(see the `chnlk` skill's line-number rule).
 
 ## 9. Before `chainlink publish-place`
 

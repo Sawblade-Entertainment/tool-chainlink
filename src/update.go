@@ -7,11 +7,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -329,7 +331,8 @@ func handleUpdate(args []string) error {
 
 // staleSkillsCommands returns the `chainlink skills` commands that refresh
 // the bundled skills installed in ~/.claude/skills and in this project's
-// .claude/skills, for each place that has at least one of them.
+// .claude/skills, for each place that has at least one of them or a skill an
+// earlier release installed under a retired name.
 func staleSkillsCommands(home, cwd string) []string {
 	bundled, err := readSkills(bundledSkills)
 	if err != nil {
@@ -342,9 +345,10 @@ func staleSkillsCommands(home, cwd string) []string {
 	if project := skillsTarget(skillsOptions{Project: true}, home, cwd); cwd != "" && project != global {
 		places = append(places, place{project, "chainlink skills --project --force"})
 	}
+	names := slices.AppendSeq(slices.Collect(maps.Keys(bundled)), maps.Keys(retiredSkills))
 	var cmds []string
 	for _, p := range places {
-		for name := range bundled {
+		for _, name := range names {
 			if _, err := os.Lstat(filepath.Join(p.dir, name, "SKILL.md")); err == nil {
 				cmds = append(cmds, p.cmd)
 				break

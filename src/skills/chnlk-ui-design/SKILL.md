@@ -1,11 +1,11 @@
 ---
-name: roblox-ui-design
-description: UX/UI design guidance for Roblox interfaces — layout, hierarchy, spacing, color, typography, motion, feedback, accessibility, and cross-platform (PC/mobile/console) rules, including mobile safe areas, touch controls and touch-target sizes. Use alongside the vide skill whenever designing, reviewing, or restyling any Roblox UI so it is intuitive, engaging, and modern.
+name: chnlk-ui-design
+description: UX/UI design guidance for Roblox interfaces — layout, hierarchy, spacing, color, typography, motion, feedback, accessibility, and cross-platform (PC/mobile/console) rules, including mobile safe areas, touch controls and touch-target sizes. Use alongside the chnlk-vide skill whenever designing, reviewing, or restyling any Roblox UI so it is intuitive, engaging, and modern. For checking a layout on simulated devices in Studio, use the Studio MCP's rbx-device-simulator-lua skill.
 ---
 
 # Roblox UI Design
 
-Companion to the `vide` skill: `vide` covers *how* to build; this covers *what good looks like*. Apply before writing a view, and use the checklist when reviewing one.
+Companion to the `chnlk-vide` skill: `chnlk-vide` covers *how* to build; this covers *what good looks like*. Apply before writing a view, and use the checklist when reviewing one.
 
 ## Design principles (in priority order)
 1. **Clarity over decoration** — a player should know what a screen is for in under 1 second.
@@ -96,7 +96,7 @@ Phones are the default Roblox device; lay out for a landscape phone first, then 
 - **On-screen keyboard** covers the bottom half: put text inputs in the top half of the screen and keep the confirm button visible above the keyboard.
 - **Orientation**: games are landscape by default (`StarterGui.ScreenOrientation`); only support portrait if every screen is designed for it.
 - **Dense screens** (inventories, shops): fewer columns, bigger cells and a full-screen sheet instead of a floating panel.
-- Check layouts in Studio's Device Emulator at a small phone (e.g. 667×375) and a notched phone; check frame rate on a real device (see `roblox-performance` for quality tiers).
+- Check layouts on a small phone, a notched phone and a console with the Studio MCP's `rbx-device-simulator-lua` skill (it drives the Device Simulator and screenshots each device); check frame rate on a real device (see `chnlk-performance` for quality tiers).
 
 ## Review checklist
 - [ ] One obvious primary action; secondary/tertiary visually subordinate.

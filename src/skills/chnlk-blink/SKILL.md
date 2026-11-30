@@ -1,5 +1,5 @@
 ---
-name: blink
+name: chnlk-blink
 description: Write Blink (1Axen/blink v0.18.x) .blink networking definitions for Roblox and use the generated Luau modules. Use when creating or editing .blink files, adding remote events/functions, or calling Blink-generated networking code.
 ---
 

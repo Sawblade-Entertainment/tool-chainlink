@@ -1,5 +1,5 @@
 ---
-name: roblox-audio
+name: chnlk-audio
 description: Roblox audio guidance for ChainLink projects. Use when the user adds or reviews sound effects, music, ambience, UI sounds, SoundGroups and mixing, 3D/positional sound and RollOff, the newer Audio API (AudioPlayer, AudioEmitter, AudioListener, AudioDeviceOutput, Wire), ducking or crossfades, volume sliders/settings, preloading sounds, or uploading audio and fixing sounds that don't play (asset permissions). Covers Sound vs Audio API, client vs server playback, pooling and cleanup, and mobile/accessibility rules.
 ---
 
@@ -73,7 +73,7 @@ Sound is cosmetic: never gate gameplay on a sound having played or finished, and
 
 ## 5. Pooling, reuse and cleanup
 
-Creating a `Sound` per gunshot and forgetting it is a memory leak (see `roblox-performance` §4).
+Creating a `Sound` per gunshot and forgetting it is a memory leak (see `chnlk-performance` §4).
 
 ```lua
 -- client/SfxController.luau
@@ -156,7 +156,7 @@ end
 
 - Phone speakers are small: test with the device speaker, keep low-end content out of critical cues, and leave headroom (compressor on Master).
 - Never put critical information only in sound (enemy behind you, timer ending): pair it with a visual cue. Many players play muted.
-- Provide per-category sliders and a mute; keep them in a Settings screen (see `roblox-ui-design`).
+- Provide per-category sliders and a mute; keep them in a Settings screen (see `chnlk-ui-design`).
 - Avoid harsh, repeated high-frequency sounds and sudden loud stingers.
 
 ## How to respond

@@ -1,5 +1,5 @@
 ---
-name: chainlink
+name: chnlk
 description: Build Roblox games with ChainLink (Sawblade Entertainment's tool/package manager, Studio sync server and Luau flavor). Use when editing a Roblox project with a chain.toml, writing Services/Controllers, using the `use`/`new`/`asset` macros, uploading assets or publishing places with Open Cloud, or running the `chainlink` CLI.
 ---
 
@@ -78,7 +78,7 @@ File types: `.luau`/`.lua` → ModuleScript, `*.server.luau` → Script, `*.clie
 
 Every script gets `--!strict`, `--!native`, `--!optimize 2` prepended unless it already starts with `--!strict`, so write strict-typed Luau and don't add the flags yourself.
 
-Those 3 lines are the only ones added above your code (macro helpers and `local mod = {}` share the file's first line), so an error at line N in Studio is line N-3 of the file. The exception is a file that starts with `--!strict` and has nothing injected (no macro, not a wrapped Service/Controller): its lines match the file. A stack-trace frame at line 4 inside `function use`, `new` or `asset` is the injected macro code, not file line 1 (e.g. a module that failed to load, or an "Infinite yield possible" warning); the next frame is the real call site.
+Those 3 lines are the only ones added above your code (macro helpers and `local mod = {}` share the file's first line), so an error at line N in Studio is line N-3 of the file. The exception is a file that starts with `--!strict` and has nothing injected (no macro, not a wrapped Service/Controller): its lines match the file. A stack-trace frame at line 4 inside `function use`, `new` or `asset` is the injected macro code, not file line 1 (e.g. a module that failed to load, or an "Infinite yield possible" warning); the next frame is the real call site. The same offset applies the other way: a breakpoint for file line N (the Studio MCP's `rbx-debug` skill) goes on Studio line N+3.
 
 A `chainlink.json` root with `"package": true` makes the directory itself the target instance, like `src/`: `{ "roots": [{ "dir": "lib", "target": "ReplicatedStorage.lib", "package": true }] }`. Changing roots, `[Package] Name` or adding `src/init.luau` needs a `serve` restart.
 
@@ -133,7 +133,7 @@ Package names must be lowercase, otherwise `use` treats them as services. LSP gl
 
 Put files under `assets/` and reference them with `asset "<path under assets/, forward slashes, with extension>"`. Supported: `.png .jpg .jpeg .bmp .tga` (Image), `.mp3 .ogg .wav .flac` (Audio), `.fbx .gltf .glb .rbxm .rbxmx` (Model), `.mp4 .mov` (Video); others are skipped, hidden files ignored.
 
-`chainlink assets` uploads only new or changed files and records `{ id, hash }` per path in `assets.lock.json`; a changed file gets a new ID. Commit the lock file. Never hard-code IDs that `asset` can supply. If an asset may not be uploaded yet, guard with `ReplicatedStorage:FindFirstChild("assets")` before calling `asset`.
+`chainlink assets` uploads only new or changed files and records `{ id, hash }` per path in `assets.lock.json`; a changed file gets a new ID. Commit the lock file. Never hard-code IDs that `asset` can supply. Upload project files this way, not with the Studio MCP's `open_cloud_invoke` (the `rbx-import-asset` and `rbx-open-cloud-usage` skills): that creates a second permanent asset the lock file doesn't know about. If an asset may not be uploaded yet, guard with `ReplicatedStorage:FindFirstChild("assets")` before calling `asset`.
 
 ## Checking a change in Studio
 

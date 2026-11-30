@@ -349,7 +349,7 @@ func TestStaleSkillsCommands(t *testing.T) {
 	home, project := t.TempDir(), t.TempDir()
 	install := func(dir string) {
 		t.Helper()
-		p := filepath.Join(dir, ".claude", "skills", "vide")
+		p := filepath.Join(dir, ".claude", "skills", "chnlk-vide")
 		if err := os.MkdirAll(p, 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -379,5 +379,13 @@ func TestStaleSkillsCommands(t *testing.T) {
 	// Run from the home folder, both are the same folder.
 	if got := staleSkillsCommands(home, home); !slices.Equal(got, []string{"chainlink skills --force"}) {
 		t.Fatalf("from home: %v", got)
+	}
+
+	// A skill an earlier release installed under a since-retired name counts too.
+	old := t.TempDir()
+	os.MkdirAll(filepath.Join(old, ".claude", "skills", "roblox-security"), 0755)
+	os.WriteFile(filepath.Join(old, ".claude", "skills", "roblox-security", "SKILL.md"), nil, 0644)
+	if got := staleSkillsCommands(old, old); !slices.Equal(got, []string{"chainlink skills --force"}) {
+		t.Fatalf("retired name: %v", got)
 	}
 }

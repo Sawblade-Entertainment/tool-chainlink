@@ -1,5 +1,5 @@
 ---
-name: vide
+name: chnlk-vide
 description: Build Roblox UI with Vide (centau/vide), a reactive Luau UI library. Use when writing or editing Vide views, components, sources/derives/effects, or mounting UI.
 ---
 

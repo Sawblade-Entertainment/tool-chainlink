@@ -1,5 +1,5 @@
 ---
-name: roblox-security
+name: chnlk-security
 description: Roblox anti-exploit and remote-security guidance for ChainLink projects. Use when the user adds or reviews any RemoteEvent/RemoteFunction or Blink event/function, asks about exploiters, cheaters, speed/teleport/noclip hacks, remote spam, rate limiting, validating client input, sanity checks, kicking or banning, or "can a hacker do X". Covers the client/server trust boundary, argument validation, rate limits, ownership/range/cooldown checks, server-side movement checks, and safe responses to violations.
 ---
 
@@ -200,9 +200,11 @@ untrusted hints, never as the only signal.
   get?" Report the worst answer first.
 - Prefer fixing the design (server computes the value) over adding a check
   to a client-supplied value.
-- For combat and hit validation, load the `roblox-combat` skill; for
-  purchases, `roblox-monetization`; to test with a cheating bot,
-  `roblox-testing`.
+- For combat, the server alone applies damage, and a client-reported hit is
+  checked for origin, range, line of sight and the target's recent
+  server-side position (with tolerance for lag), never trusted as sent.
+  For purchases, load `chnlk-monetization`; to test with a cheating bot,
+  `chnlk-testing`.
 
 ## Review checklist
 

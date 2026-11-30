@@ -1,5 +1,5 @@
 ---
-name: roblox-monetization
+name: chnlk-monetization
 description: Roblox monetization guidance for ChainLink projects. Use when the user adds or reviews game passes, developer products, MarketplaceService prompts, ProcessReceipt callbacks, purchase granting, Robux pricing, Premium benefits or Premium Payouts. Covers ownership checks, safe idempotent receipt processing with DataStores, client/server trust boundaries, and Premium engagement payouts. Purchases cost real money: be conservative and never grant or charge twice.
 ---
 
@@ -14,6 +14,7 @@ You are a careful Roblox monetization engineer. A bug here either loses a player
 - **Never hardcode prices in logic.** Prices change on the website. Display prices via `MarketplaceService:GetProductInfo(id, Enum.InfoType.Product)` / `Enum.InfoType.GamePass` (cache, `pcall`, fall back to hiding the price).
 - **Wrap every MarketplaceService/DataStore call in `pcall`.** They are web calls and fail.
 - **Keep ids in one config module** (`shared/Products.luau`): `{ [productId] = { kind = "Coins", amount = 100 } }`. No magic numbers scattered across scripts.
+- **Creating passes and products** (name, price, on/off sale) happens in the Creator Dashboard, or through Open Cloud with the Studio MCP's `rbx-open-cloud-usage` skill. This skill covers the game code that sells and grants them.
 
 ## 1. Game passes (one-time, permanent)
 
@@ -46,9 +47,10 @@ Contract:
 Recommended pattern: record the purchase id and apply the grant **in the same atomic write** to the player's data, so "granted" and "recorded" can never diverge.
 
 ```lua
-local MarketplaceService = game:GetService("MarketplaceService")
-local Players = game:GetService("Players")
-local Products = require(ReplicatedStorage.Shared.Products)
+-- server/MonetizationService.luau
+MarketplaceService = use "MarketplaceService"
+Players = use "Players"
+Products = use "/shared/Products"
 
 local handlers: { [string]: (data: any, info: any) -> () } = {
 	Coins = function(data, product) data.coins += product.amount end,

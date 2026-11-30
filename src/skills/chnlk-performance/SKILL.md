@@ -1,6 +1,6 @@
 ---
-name: roblox-performance
-description: Roblox performance guidance for ChainLink projects. Use when the user asks about lag, frame rate, memory growth, StreamingEnabled, part/instance budgets, profiling with the MicroProfiler, leaking connections or tables, or how often to fire remotes / replicate state. Covers streaming setup, part counts, MicroProfiler habits, memory-leak patterns (connections never cleaned up), network update rates, and mobile quality tiers (low-end phones, thermal throttling, scaling effects down).
+name: chnlk-performance
+description: Roblox performance guidance for ChainLink projects. Use when the user asks about lag, frame rate, memory growth, StreamingEnabled, part/instance budgets, profiling with the MicroProfiler, leaking connections or tables, or how often to fire remotes / replicate state. Covers streaming setup, part counts, what to profile in ChainLink code, memory-leak patterns (connections never cleaned up), network update rates, and mobile quality tiers (low-end phones, thermal throttling, scaling effects down). For capturing and reading MicroProfiler or SceneAnalysisService data in Studio, pair it with the Studio MCP's rbx-perf-profiling and rbx-scene-analysis skills.
 ---
 
 # Roblox Performance
@@ -54,9 +54,10 @@ Rough budgets (always-loaded, i.e. inside `StreamingMinRadius` or Persistent):
 | Desktop | 20k-40k parts | 60k |
 | Instances total (incl. non-parts) | < 100k | 250k |
 
-Check live numbers with `Stats` in the Developer Console (F9 → Memory →
-`Instances`, `PhysicsParts`, `GraphicsParts`) and the `Rendering` tab's
-draw-call count.
+Measure instance counts, triangles and draw calls with the Studio MCP's
+`rbx-scene-analysis` skill (`/scene-health`, `/optimize-rendering`), or by
+hand in the Developer Console (F9 → Memory → `Instances`, `PhysicsParts`,
+`GraphicsParts`).
 
 Rules of thumb:
 
@@ -81,18 +82,15 @@ Rules of thumb:
 - When a build is over budget, the fix order is: delete, then merge into
   meshes, then stream, then LOD. Not "optimise scripts".
 
-## 3. MicroProfiler habits
+## 3. Profiling
 
-Measure before guessing. The MicroProfiler is the only tool that tells you
-whether a frame is render-, physics-, or script-bound.
+Measure before guessing: only the MicroProfiler tells you whether a frame is
+render-, physics- or script-bound. To capture and read it from Studio, use
+the Studio MCP's `rbx-perf-profiling` skill. What matters for ChainLink code:
 
-- Open with `Ctrl+F6` (Studio or client), pause with `Ctrl+P`, and look at
-  the **main** thread's frame. Everything above ~16.6 ms (60 fps) is a
-  problem; above 33 ms on mobile is a severe one.
-- Read the lanes: `Render` / `Prepare` / `Perform` = rendering,
-  `physicsSteppedTotal` = physics, `Heartbeat` / `RunService.Stepped` /
-  `BindToRenderStep` = your scripts. Fix whichever lane dominates.
-- Wrap suspect code so it shows up by name:
+- Label hot code so it shows up by name, using the Service/Controller and
+  function (`InventoryController.rebuild`). Every `profilebegin` needs a
+  `profileend` on every return path:
 
   ```lua
   debug.profilebegin("InventoryController.rebuild")
@@ -100,20 +98,14 @@ whether a frame is render-, physics-, or script-bound.
   debug.profileend()
   ```
 
-  Every `profilebegin` must be matched by `profileend` on every return path.
-  Label with `Service.method` so the lane is searchable.
-- Profile on the **lowest-end device you support**, not your dev machine.
-  Dump a capture from a real client with the MicroProfiler web server
-  (Settings → MicroProfiler → enable, then open the shown address on the
-  same network) or `Ctrl+P` then save.
-- Per-frame scripts are the usual culprit. Audit every `RenderStepped`,
-  `Heartbeat` and `BindToRenderStep` callback: it should do constant,
-  cheap work. Move anything that iterates all players/parts/NPCs to a
-  throttled loop (every 0.1-0.5 s) or an event.
+- Per-frame hooks are the usual culprit. Audit every `mod:step`, `mod:beat`
+  and `mod:draw` (and any `RenderStepped`/`Heartbeat`/`BindToRenderStep`
+  connection): each should do constant, cheap work. Move anything that
+  iterates all players/parts/NPCs to a throttled loop (every 0.1-0.5 s) or
+  an event.
 - Instance property reads/writes and `FindFirstChild` in hot loops are
   expensive relative to table access. Cache instances once at setup.
-- Don't trust Studio's `Script Performance` tab for frame timing; use it
-  only to spot which script is burning CPU overall.
+- Profile on the **lowest-end device you support**, not your dev machine.
 
 ## 4. Memory leaks
 
@@ -189,10 +181,13 @@ destroyed; never connect from a bare function in a component body.
   but it looks like one).
 - `Debris:AddItem` is fine for parts but doesn't disconnect anything.
 
-Diagnose by joining/leaving with alt accounts or Studio's multi-client test
-server and watching `Instances` and `PlaceScriptMemory`. If either climbs by a
-fixed amount per join and never recovers, grep for `:Connect(` inside
-`PlayerAdded`/`CharacterAdded` callbacks.
+Diagnose with the Studio MCP's `rbx-scene-analysis` skill (`/fix-leaks`
+traces unparented instances to the script holding them; `/optimize-memory`
+gives per-script memory) while players join and leave in a multi-client
+test. If memory climbs by a fixed amount per join and never recovers, grep
+for `:Connect(` inside `playerAdded`/`characterAdded` hooks and
+`PlayerAdded`/`CharacterAdded` callbacks. Its script paths are the synced
+instances; map them back to files under `server/`, `client/` and `shared/`.
 
 ## 5. Network update rates
 
@@ -314,7 +309,7 @@ Other mobile rules:
   Studio's Device Emulator checks resolution and touch layout, not
   performance.
 - UI-side mobile rules (safe areas, touch controls, target sizes) live in
-  the `roblox-ui-design` skill.
+  the `chnlk-ui-design` skill.
 
 ## How to respond
 

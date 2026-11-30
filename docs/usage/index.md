@@ -82,17 +82,34 @@ chainlink publish-place --draft        # save a new version without publishing i
 ```
 
 ### Claude Code Skills
-Install the [ChainLink skill suite](https://github.com/Sawblade-Entertainment/skill-chainlink-suite) that ships with ChainLink. The skills teach Claude Code the `chainlink` CLI, the Luau flavor, Blink, Vide and Roblox game, UI, performance and monetization practices:
+Install the ChainLink skills that ship with ChainLink. They teach Claude Code general Roblox development in a ChainLink project, and are all named `chnlk-*`:
+
+| Skill | Covers |
+|---|---|
+| `chnlk` | The `chainlink` CLI, `chain.toml`, sync layout, Services/Controllers, the `use`/`new`/`asset` macros, assets |
+| `chnlk-blink` | Blink `.blink` networking definitions and the generated modules |
+| `chnlk-vide` | Vide UI views, sources and effects |
+| `chnlk-ui-design` | Layout, hierarchy, color, motion, mobile and accessibility rules for Roblox UI |
+| `chnlk-security` | Remote validation, rate limits, movement checks, responding to exploiters |
+| `chnlk-performance` | Streaming, part budgets, leaks, remote rates, mobile quality tiers |
+| `chnlk-testing` | Testing a ChainLink project: specs on disk, macros in tests, multi-client and bot tests |
+| `chnlk-monetization` | Game passes, developer products, safe `ProcessReceipt`, Premium |
+| `chnlk-audio` | Sounds, SoundGroups, client vs server playback, the Audio API |
+
+They are written to work alongside the skills built into the Roblox Studio MCP (`rbx-unit-test`, `rbx-network-simulator`, `rbx-perf-profiling`, `rbx-scene-analysis`, `rbx-device-simulator-lua` and others) and point to them for what those cover.
+
 ```bash
-chainlink skills                    # every skill, into ~/.claude/skills (all your projects)
-chainlink skills --project          # into ./.claude/skills (this project; commit it to share with your team)
-chainlink skills --path ~/x/skills  # into another skills directory
-chainlink skills chainlink vide     # only the skills you name
+chainlink skills                        # every skill, into ~/.claude/skills (all your projects)
+chainlink skills --project              # into ./.claude/skills (this project; commit it to share with your team)
+chainlink skills --path ~/x/skills      # into another skills directory
+chainlink skills chnlk chnlk-vide       # only the skills you name
 ```
 
 With `--project`, ChainLink also writes a short ChainLink section to the project's `AGENTS.md` (creating the file if needed) for coding agents that read `AGENTS.md`: where the skills are, how the Luau flavor differs, and to run `chainlink status --wait` before testing in Studio. The section sits between `<!-- chainlink:start -->` and `<!-- chainlink:end -->` and is replaced when you run the command again; the rest of the file is left alone.
 
-The skills are built into the `chainlink` binary, so this works offline and installs the versions that match your ChainLink. A skill that is already installed and matches is left alone, and one that differs (because you edited it, or it came from another ChainLink version) is skipped; pass `--force` to replace it. After `chainlink update`, run `chainlink skills --force` to bring installed skills up to date. `--path` takes the skills directory itself; if it names a `.claude` directory, the skills go in its `skills/` folder. Flags can use one or two dashes (`-project` or `--project`).
+The skills are built into the `chainlink` binary, so this works offline and installs the versions that match your ChainLink. A skill that is already installed and matches is left alone, and one that differs (because you edited it, or it came from another ChainLink version) is skipped; pass `--force` to replace it. After `chainlink update`, run `chainlink skills --force` to bring installed skills up to date.
+
+ChainLink v0.2.5 and v0.2.6 installed these skills under older names (`chainlink`, `blink`, `vide`, `roblox-*`) along with `chainlink-model`, `roblox-builder`, `roblox-combat` and `roblox-game-design`, which are no longer bundled. `chainlink skills` removes any of those it finds that are unchanged from what those versions installed, and keeps (and lists) ones you edited or linked, which you can delete yourself. `--path` takes the skills directory itself; if it names a `.claude` directory, the skills go in its `skills/` folder. Flags can use one or two dashes (`-project` or `--project`).
 
 ### Serving
 Start the ChainLink server for integrated development:

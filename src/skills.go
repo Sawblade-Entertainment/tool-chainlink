@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,8 +18,9 @@ import (
 )
 
 // bundledSkillsFS holds the Claude Code skills `chainlink skills` installs,
-// one folder per skill, copied from
-// github.com/Sawblade-Entertainment/skill-chainlink-suite. Shipping them in the
+// one folder per skill, first copied from
+// github.com/Sawblade-Entertainment/skill-chainlink-suite, then renamed to
+// chnlk-* and cut down to general Roblox development. Shipping them in the
 // binary keeps them in step with the CLI they describe and works offline.
 // "all:" keeps files whose names start with "." or "_", such as __init__.py.
 //
@@ -43,7 +46,7 @@ type skillsOptions struct {
 }
 
 // parseSkillsArgs accepts --path, --project and --force anywhere among the
-// skill names, so `chainlink skills vide --project` works as well.
+// skill names, so `chainlink skills chnlk-vide --project` works as well.
 func parseSkillsArgs(args []string) (skillsOptions, error) {
 	var o skillsOptions
 	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
@@ -112,19 +115,7 @@ func readSkills(fsys fs.FS) (map[string]skillFiles, error) {
 		if !e.IsDir() || strings.HasPrefix(name, ".") {
 			continue
 		}
-		files := skillFiles{}
-		err := fs.WalkDir(fsys, name, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || !d.Type().IsRegular() {
-				return err
-			}
-			rel := strings.TrimPrefix(p, name+"/")
-			if skillIgnored(rel) {
-				return nil
-			}
-			data, err := fs.ReadFile(fsys, p)
-			files[rel] = data
-			return err
-		})
+		files, err := readSkillDir(fsys, name)
 		if err != nil {
 			return nil, err
 		}
@@ -133,6 +124,35 @@ func readSkills(fsys fs.FS) (map[string]skillFiles, error) {
 		}
 	}
 	return skills, nil
+}
+
+// readSkillDir loads the regular files in the folder name of fsys.
+func readSkillDir(fsys fs.FS, name string) (skillFiles, error) {
+	files := skillFiles{}
+	err := fs.WalkDir(fsys, name, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		rel := strings.TrimPrefix(p, name+"/")
+		if skillIgnored(rel) {
+			return nil
+		}
+		data, err := fs.ReadFile(fsys, p)
+		files[rel] = data
+		return err
+	})
+	return files, err
+}
+
+// skillDigest is a hash of a skill's file paths and contents, for recognising
+// a copy that a released chainlink installed (see retiredSkills).
+func skillDigest(files skillFiles) string {
+	h := sha256.New()
+	for _, rel := range slices.Sorted(maps.Keys(files)) {
+		fmt.Fprintf(h, "%s\x00%d\x00", rel, len(files[rel]))
+		h.Write(files[rel])
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // skillMatches reports whether the skill installed at dir has exactly the
@@ -388,11 +408,20 @@ func installSkills(o skillsOptions, target string) error {
 		}
 	}
 
+	removed, kept, err := removeRetiredSkills(target, names, len(o.Names) == 0)
+	if err != nil {
+		return err
+	}
+
+	removedWhat := "old ones removed"
+	if removed == 1 {
+		removedWhat = "old one removed"
+	}
 	summary := []string{}
 	for _, c := range []struct {
 		n    int
 		what string
-	}{{installed, "installed"}, {updated, "replaced"}, {current, "up to date"}, {skipped, "skipped"}} {
+	}{{installed, "installed"}, {updated, "replaced"}, {current, "up to date"}, {skipped, "skipped"}, {removed, removedWhat}} {
 		if c.n > 0 {
 			summary = append(summary, fmt.Sprintf("%d %s", c.n, c.what))
 		}
@@ -401,5 +430,75 @@ func installSkills(o skillsOptions, target string) error {
 	if skipped > 0 {
 		hintf("Skipped skills were changed locally or came from another chainlink version; re-run with --force to replace them.")
 	}
+	if kept > 0 {
+		hintf("Kept skills are old-name copies that were edited or are links, so they were left in place; they load alongside the chnlk-* skills until you delete them.")
+	}
 	return nil
+}
+
+// retiredSkill is a skill an earlier release installed under a name this one
+// no longer ships.
+type retiredSkill struct {
+	replacement string   // the bundled skill that took its place, or "" if dropped
+	digests     []string // skillDigest of each version a release installed
+}
+
+// retiredSkills are the skills v0.2.5 and v0.2.6 installed before the suite
+// was renamed to chnlk-* and cut down to general Roblox development.
+// `chainlink skills` removes a copy identical to one of those versions, so it
+// doesn't load beside its replacement, and leaves edited or linked copies alone.
+var retiredSkills = map[string]retiredSkill{
+	"chainlink": {"chnlk", []string{
+		"03a2c7a80f5c7a44fd71857b04b7f9cf117353834f3d43ac9c34762d3b714fab", // v0.2.5
+		"e667721b36251164af211e789c051494c0a289b08f0603ea9c907d5fc449f905", // v0.2.6
+	}},
+	"blink":               {"chnlk-blink", []string{"836ade07ee4f7bbef742c16c537e4e5ddab0ad203bf7345da471b79494eabf7b"}},
+	"vide":                {"chnlk-vide", []string{"b993e11cf5bd96dfbb2811d3c1337d70bdb458f1bf11c2a916228b45d1b8fe01"}},
+	"roblox-audio":        {"chnlk-audio", []string{"3791be3af6a3679d387be7ccbf474e16425a3a875836b9261d393978f1031987"}},
+	"roblox-monetization": {"chnlk-monetization", []string{"d30bae0818cc69779cfa516231e1fcc88a3ffaee08792f7dad4c1e4e0176cab5"}},
+	"roblox-performance":  {"chnlk-performance", []string{"186b17f97aa7f0965f9dabe5f363f5a8a03d78c7ddca302d2b6850ca508b5dfa"}},
+	"roblox-security":     {"chnlk-security", []string{"71216aad47e0c9ac266f51e487a3be89bdf1278375d61b1f9ccc22cee578e8e8"}},
+	"roblox-testing":      {"chnlk-testing", []string{"cbb5555b8a80325e303c002a6d151cf6af417f1c5e6c279e07a43f44c4b19cc0"}},
+	"roblox-ui-design":    {"chnlk-ui-design", []string{"50322d0403e6a577fce2965099d91151e407f0bea5400814b86c69aaf9b41d9d"}},
+	"chainlink-model":     {"", []string{"4631acafb2ee794a5a6a31086f5267255c20957ceb33e044ef47b7a1f37389b1"}},
+	"roblox-builder":      {"", []string{"2cf5b2da3588a746b0f3a86d1cdd685fcb085ee7010a876ef10ecd50009b124b"}},
+	"roblox-combat":       {"", []string{"820d46dae1db624b0c72818be91e2636d13e57287b5389312299abd2048ea7b1"}},
+	"roblox-game-design":  {"", []string{"588a30c6cabf74e98fbe0b3165f1f37275644e53af7fb504bf383cda1411de2d"}},
+}
+
+// removeRetiredSkills removes the retired skills in target that a release
+// installed and nobody changed: all of them when all is set, otherwise only
+// those replaced by one of names. It reports how many it removed and how many
+// it left in place because they were edited or are links.
+func removeRetiredSkills(target string, names []string, all bool) (removed, kept int, err error) {
+	for _, old := range slices.Sorted(maps.Keys(retiredSkills)) {
+		r := retiredSkills[old]
+		if !all && (r.replacement == "" || !slices.Contains(names, r.replacement)) {
+			continue
+		}
+		info, statErr := os.Lstat(filepath.Join(target, old))
+		if statErr != nil {
+			continue
+		}
+		why := "no longer bundled"
+		if r.replacement != "" {
+			why = "replaced by " + r.replacement
+		}
+		same := false
+		if info.IsDir() { // not a symlink: Lstat
+			files, readErr := readSkillDir(os.DirFS(target), old)
+			same = readErr == nil && slices.Contains(r.digests, skillDigest(files))
+		}
+		if !same {
+			kept++
+			status("Kept", sgrYellow, "%s %s", old, dim("("+why+", but edited or linked)"))
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(target, old)); err != nil {
+			return removed, kept, fmt.Errorf("failed to remove %s: %w", old, err)
+		}
+		removed++
+		status("Removed", sgrGreen, "%s %s", old, dim("("+why+")"))
+	}
+	return removed, kept, nil
 }
