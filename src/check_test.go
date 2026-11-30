@@ -108,7 +108,11 @@ func TestCheckSourceAddsReturnMod(t *testing.T) {
 }
 
 func TestParseLuauLspOutput(t *testing.T) {
-	shadow := filepath.Join(t.TempDir(), "project")
+	tmp := t.TempDir()
+	shadow := filepath.Join(tmp, "project")
+	// An absolute path outside the project on every OS ("/home/..." has no
+	// drive letter, so it isn't absolute on Windows).
+	pkgFile := filepath.Join(tmp, ".chainlink", "packages", "x", "src", "init.luau")
 	edits := map[string]fileEdits{
 		"client/A.luau": {3: {{oStart: 10, oEnd: 23, nStart: 10, nEnd: 36}}},
 	}
@@ -123,7 +127,7 @@ func TestParseLuauLspOutput(t *testing.T) {
 		"shared/C.luau:2:1-5: (W0) TypeError: Cyclic dependencies are only supported if all modules in the cycle use 'export' syntax. The following modules do not use 'export': " + filepath.Join(shadow, "shared", "D.luau"),
 		"  more of the cycle message",
 		"shared/C.luau:3:1-5: (W0) TypeError: Unknown require: " + filepath.Join(shadow, "shared", "E.luau"),
-		"/home/u/.chainlink/packages/x/src/init.luau [game/ReplicatedStorage/packages/x]:1:1-2: (W0) TypeError: in a package",
+		pkgFile + " [game/ReplicatedStorage/packages/x]:1:1-2: (W0) TypeError: in a package",
 		"  continuation of the package error",
 		"[ERROR] Failed to load definitions file",
 		"",
