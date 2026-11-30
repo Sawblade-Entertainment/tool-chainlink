@@ -81,6 +81,17 @@ chainlink publish-place --place 123    # override PlaceId
 chainlink publish-place --draft        # save a new version without publishing it
 ```
 
+### Claude Code Skills
+Install the [ChainLink skill suite](https://github.com/Sawblade-Entertainment/skill-chainlink-suite) that ships with ChainLink. The skills teach Claude Code the `chainlink` CLI, the Luau flavor, Blink, Vide and Roblox game, UI, performance and monetization practices:
+```bash
+chainlink skills                    # every skill, into ~/.claude/skills (all your projects)
+chainlink skills --project          # into ./.claude/skills (this project; commit it to share with your team)
+chainlink skills --path ~/x/skills  # into another skills directory
+chainlink skills chainlink vide     # only the skills you name
+```
+
+The skills are built into the `chainlink` binary, so this works offline and installs the versions that match your ChainLink. A skill that is already installed and matches is left alone, and one that differs (because you edited it, or it came from another ChainLink version) is skipped; pass `--force` to replace it. After `chainlink update`, run `chainlink skills --force` to bring installed skills up to date. `--path` takes the skills directory itself; if it names a `.claude` directory, the skills go in its `skills/` folder. Flags can use one or two dashes (`-project` or `--project`).
+
 ### Serving
 Start the ChainLink server for integrated development:
 ```bash

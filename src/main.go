@@ -192,6 +192,10 @@ func main() {
 		if err := handleGlobal(); err != nil {
 			fail("installing globally", err)
 		}
+	case "skills":
+		if err := handleSkills(os.Args[2:]); err != nil {
+			fail("installing skills", err)
+		}
 	case "update":
 		if err := handleUpdate(os.Args[2:]); err != nil {
 			fail("updating", err)
@@ -235,6 +239,7 @@ var usageCommands = [][2]string{
 	{"publish-place [file] [--draft]", "Publish a place file (or a build of this project) to Roblox"},
 	{"assets [--dry-run]", "Upload new or changed files in assets/ to Roblox"},
 	{"self-install", "Install chainlink to ~/.chainlink/bin, add it to PATH, and install the Studio plugin"},
+	{"skills [names] [--project]", "Install the Claude Code skills bundled with chainlink to ~/.claude/skills (--project: ./.claude/skills, --path <dir>, --force)"},
 	{"update [--check]", "Update chainlink to the latest release from GitHub"},
 	{"version", "Show the chainlink version"},
 	{"help", "Show this help"},

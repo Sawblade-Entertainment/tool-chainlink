@@ -48,6 +48,11 @@ chainlink ui
 # Install ChainLink globally to your system
 chainlink self-install
 
+# Install the Claude Code skills bundled with ChainLink to ~/.claude/skills
+# (--project: ./.claude/skills, --path <dir>: another directory, --force: replace changed skills)
+chainlink skills
+chainlink skills --project
+
 # Authenticate with a registry to publish packages
 chainlink login
 

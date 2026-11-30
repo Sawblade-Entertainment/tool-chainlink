@@ -2,4 +2,5 @@ test/
 .pi/
 roblox.yml
 chainlink
+!/src/skills/chainlink/
 bin/
