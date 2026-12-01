@@ -54,14 +54,59 @@ var assetKinds = map[string]assetKind{
 	".mov":   {"Video", "video/mov"},
 }
 
+// animationsDir is the folder under assets/ whose .rbxm and .rbxmx files
+// upload as Animation instead of Model. Open Cloud takes both types from the
+// same files, so only their place tells them apart.
+const animationsDir = "animations"
+
+// assetKindOf returns how the file at rel (slash-separated, relative to
+// assets/) uploads, or false if Roblox doesn't accept its type.
+func assetKindOf(rel string) (assetKind, bool) {
+	kind, ok := assetKinds[strings.ToLower(path.Ext(rel))]
+	if ok && kind.ContentType == "model/x-rbxm" {
+		if top, _, nested := strings.Cut(rel, "/"); nested && strings.EqualFold(top, animationsDir) {
+			kind.Type = "Animation"
+		}
+	}
+	return kind, ok
+}
+
 // lockedAsset is one uploaded file in assets.lock.json.
 type lockedAsset struct {
 	ID   string `json:"id"`
-	Hash string `json:"hash"` // sha256 of the uploaded content
+	Hash string `json:"hash"`           // sha256 of the uploaded content
+	Type string `json:"type,omitempty"` // Open Cloud assetType it was uploaded as
+}
+
+// uploadedAs is the assetType rel was uploaded as. Entries from before the
+// type was recorded went up as their extension's type, as every file did then.
+func (l lockedAsset) uploadedAs(rel string) string {
+	if l.Type != "" {
+		return l.Type
+	}
+	return assetKinds[strings.ToLower(path.Ext(rel))].Type
 }
 
 // assetLock maps slash-separated paths under assets/ to their uploads.
 type assetLock map[string]lockedAsset
+
+// upToDate reports whether a was last uploaded with its current content and
+// as its current type. A file that now uploads as another type (an .rbxm moved
+// into assets/animations/ or one uploaded as a Model before animations were
+// supported) needs a new asset, since Roblox can't change an asset's type.
+func (l assetLock) upToDate(a localAsset) bool {
+	e, ok := l[a.Rel]
+	return ok && e.Hash == a.Hash && e.uploadedAs(a.Rel) == a.Kind.Type
+}
+
+// uploadNote is the note shown after a pending file: its type, plus the type it
+// was uploaded as when only the type changed.
+func (l assetLock) uploadNote(a localAsset) string {
+	if e, ok := l[a.Rel]; ok && e.Hash == a.Hash {
+		return a.Kind.Type + ", was " + e.uploadedAs(a.Rel)
+	}
+	return a.Kind.Type
+}
 
 func readAssetLock(path string) (assetLock, error) {
 	lock := assetLock{}
@@ -136,7 +181,7 @@ func walkAssets(dir string, skipped func(rel string), hash func(p string, d fs.D
 		}
 		rel, _ := filepath.Rel(dir, p)
 		rel = filepath.ToSlash(rel)
-		kind, ok := assetKinds[strings.ToLower(filepath.Ext(p))]
+		kind, ok := assetKindOf(rel)
 		if !ok {
 			skipped(rel)
 			return nil
@@ -222,7 +267,7 @@ func syncAssets(c openCloud, creator map[string]string, dryRun bool) error {
 	var pending []localAsset
 	for _, a := range found {
 		present[a.Rel] = true
-		if lock[a.Rel].Hash != a.Hash {
+		if !lock.upToDate(a) {
 			pending = append(pending, a)
 		}
 	}
@@ -235,7 +280,7 @@ func syncAssets(c openCloud, creator map[string]string, dryRun bool) error {
 
 	if dryRun {
 		for _, a := range pending {
-			status("Would upload", sgrCyan, "%s/%s %s", assetsDir, a.Rel, dim("("+a.Kind.Type+")"))
+			status("Would upload", sgrCyan, "%s/%s %s", assetsDir, a.Rel, dim("("+lock.uploadNote(a)+")"))
 		}
 		for _, rel := range stale {
 			status("Would forget", sgrYellow, "%s/%s", assetsDir, rel)
@@ -256,14 +301,14 @@ func syncAssets(c openCloud, creator map[string]string, dryRun bool) error {
 
 	failed := 0
 	for _, a := range pending {
-		status("Uploading", sgrCyan, "%s/%s %s", assetsDir, a.Rel, dim("("+a.Kind.Type+")"))
+		status("Uploading", sgrCyan, "%s/%s %s", assetsDir, a.Rel, dim("("+lock.uploadNote(a)+")"))
 		id, err := c.uploadAsset(a, creator)
 		if err != nil {
 			warnf("%s/%s: %v", assetsDir, a.Rel, err)
 			failed++
 			continue
 		}
-		lock[a.Rel] = lockedAsset{ID: id, Hash: a.Hash}
+		lock[a.Rel] = lockedAsset{ID: id, Hash: a.Hash, Type: a.Kind.Type}
 		if err := lock.save(assetLockName); err != nil {
 			return err
 		}

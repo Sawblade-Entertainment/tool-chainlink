@@ -54,7 +54,7 @@ IDs used by the commands that talk to Roblox Open Cloud.
 
 ## Asset Lock File
 
-`chainlink assets` records every uploaded file in `assets.lock.json`, mapping its path under `assets/` to its asset ID and a hash of its content. A file is uploaded again only when its content changes, and entries for deleted files are dropped. Commit this file so everyone on the project shares the same IDs.
+`chainlink assets` records every uploaded file in `assets.lock.json`, mapping its path under `assets/` to its asset ID, a hash of its content and the asset type it was uploaded as. A file is uploaded again only when its content or its asset type changes (for example an animation in `assets/animations/` that an older version uploaded as a Model), and entries for deleted files are dropped. Commit this file so everyone on the project shares the same IDs.
 
 `serve`, `build` and `sourcemap` turn it into `ReplicatedStorage.assets`, a ModuleScript mapping each path to `"rbxassetid://<id>"`, which the `asset` macro reads.
 

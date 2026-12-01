@@ -318,7 +318,7 @@ func (g *guiServer) assets() *guiAssets {
 	lock, _ := readAssetLock(assetLockName)
 	for _, f := range found {
 		a.Total++
-		if l, ok := lock[f.Rel]; ok && l.Hash == f.Hash {
+		if lock.upToDate(f) {
 			a.Uploaded++
 		} else {
 			a.Pending++

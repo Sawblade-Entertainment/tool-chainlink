@@ -181,6 +181,26 @@ func TestGUIStatusProject(t *testing.T) {
 	}
 }
 
+func TestGUIAssetsCountsRetypedAnimationAsPending(t *testing.T) {
+	g, _, _ := guiTestServer(t)
+	writeTestFile(t, chainTomlName, "[Package]\nName = \"x\"\n")
+	writeTestFile(t, "assets/animations/Run.rbxm", "run")
+	h, _ := hashFile("assets/animations/Run.rbxm")
+	// Uploaded as a Model before animations were supported: same content, wrong type.
+	if err := (assetLock{"animations/Run.rbxm": {ID: "1", Hash: h}}).save(assetLockName); err != nil {
+		t.Fatal(err)
+	}
+	if a := g.assets(); a.Pending != 1 || a.Uploaded != 0 {
+		t.Fatalf("untyped animation: %+v", a)
+	}
+	if err := (assetLock{"animations/Run.rbxm": {ID: "2", Hash: h, Type: "Animation"}}).save(assetLockName); err != nil {
+		t.Fatal(err)
+	}
+	if a := g.assets(); a.Pending != 0 || a.Uploaded != 1 {
+		t.Fatalf("animation lock: %+v", a)
+	}
+}
+
 func TestGUIHashCacheNoticesChanges(t *testing.T) {
 	g, _, _ := guiTestServer(t)
 	writeTestFile(t, chainTomlName, "[Package]\nName = \"x\"\n")

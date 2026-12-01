@@ -62,6 +62,149 @@ func TestScanAssets(t *testing.T) {
 	}
 }
 
+func TestAssetKindOf(t *testing.T) {
+	for rel, want := range map[string]string{
+		"animations/Run.rbxm":           "Animation model/x-rbxm",
+		"animations/combat/Slash.rbxmx": "Animation model/x-rbxm",
+		"Animations/Idle.RBXM":          "Animation model/x-rbxm",
+		"animations/thumb.png":          "Image image/png", // only .rbxm/.rbxmx become animations
+		"animations/walk.fbx":           "Model model/fbx",
+		"props/animations/Crate.rbxm":   "Model model/x-rbxm", // only the top-level folder counts
+		"animations.rbxm":               "Model model/x-rbxm",
+		"rig.rbxmx":                     "Model model/x-rbxm",
+		"animations/notes.txt":          "",
+	} {
+		got := ""
+		if kind, ok := assetKindOf(rel); ok {
+			got = kind.Type + " " + kind.ContentType
+		}
+		if got != want {
+			t.Errorf("assetKindOf(%q) = %q, want %q", rel, got, want)
+		}
+	}
+	// The table itself must still say Model, so locks from before animations
+	// were supported read as what was actually uploaded.
+	if assetKinds[".rbxm"].Type != "Model" {
+		t.Error("assetKinds changed for .rbxm")
+	}
+}
+
+func TestSyncAssetsUploadsAnimations(t *testing.T) {
+	assetsProject(t, map[string]string{
+		"assets/animations/Run.rbxm": "<keyframes/>",
+		"assets/props/Crate.rbxm":    "<model/>",
+	})
+	f, c := cloudNewFake(t)
+	if err := syncAssets(c, map[string]string{"groupId": "9"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.uploads) != 2 {
+		t.Fatalf("uploaded %d files", len(f.uploads))
+	}
+	anim := f.uploads[0] // animations/ sorts first
+	if anim.Request["assetType"] != "Animation" || anim.ContentType != "model/x-rbxm" || anim.Filename != "Run.rbxm" {
+		t.Errorf("animation upload = %v %s %s", anim.Request, anim.ContentType, anim.Filename)
+	}
+	if anim.Request["displayName"] != "Run" || anim.Request["description"] != "assets/animations/Run.rbxm" {
+		t.Errorf("animation request = %v", anim.Request)
+	}
+	if ctx, _ := anim.Request["creationContext"].(map[string]any); ctx["creator"].(map[string]any)["groupId"] != "9" {
+		t.Errorf("creationContext = %v", anim.Request["creationContext"])
+	}
+	if f.uploads[1].Request["assetType"] != "Model" {
+		t.Errorf("model upload = %v", f.uploads[1].Request)
+	}
+
+	lock := assetsReadLock(t)
+	if e := lock["animations/Run.rbxm"]; e.ID != "1001" || e.Type != "Animation" {
+		t.Errorf("animation lock = %+v", e)
+	}
+	if e := lock["props/Crate.rbxm"]; e.ID != "1002" || e.Type != "Model" {
+		t.Errorf("model lock = %+v", e)
+	}
+
+	// The asset macro finds the animation by its path, like any other asset.
+	data, err := os.ReadFile(assetLockName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := assetModuleSource(data)
+	if err != nil || !strings.Contains(src, `["animations/Run.rbxm"] = "rbxassetid://1001"`) {
+		t.Errorf("module = %s, %v", src, err)
+	}
+}
+
+func TestSyncAssetsReuploadsWhenTypeChanges(t *testing.T) {
+	dir := assetsProject(t, map[string]string{
+		"assets/animations/Run.rbxm": "run",
+		"assets/props/Crate.rbxm":    "crate",
+		"assets/icon.png":            "icon",
+	})
+	hash := func(rel string) string {
+		h, err := hashFile(filepath.Join(dir, "assets", filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	// A lock from before animations were supported: no types recorded, and the
+	// animation went up as a Model.
+	old := assetLock{
+		"animations/Run.rbxm": {ID: "1", Hash: hash("animations/Run.rbxm")},
+		"props/Crate.rbxm":    {ID: "2", Hash: hash("props/Crate.rbxm")},
+		"icon.png":            {ID: "3", Hash: hash("icon.png")},
+	}
+	if err := old.save(assetLockName); err != nil {
+		t.Fatal(err)
+	}
+	f, c := cloudNewFake(t)
+	if err := syncAssets(c, map[string]string{"userId": "7"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.uploads) != 1 || f.uploads[0].Request["assetType"] != "Animation" || f.uploads[0].Filename != "Run.rbxm" {
+		t.Fatalf("uploads = %+v", f.uploads)
+	}
+	lock := assetsReadLock(t)
+	if e := lock["animations/Run.rbxm"]; e.ID != "1001" || e.Type != "Animation" {
+		t.Errorf("animation lock = %+v", e)
+	}
+	if lock["props/Crate.rbxm"] != old["props/Crate.rbxm"] || lock["icon.png"] != old["icon.png"] {
+		t.Errorf("untyped entries were rewritten: %v", lock)
+	}
+
+	// Moving a model into animations/ is a new path, so it uploads fresh and
+	// the old path is forgotten.
+	os.MkdirAll(filepath.Join(dir, "assets/animations"), 0755)
+	if err := os.Rename(filepath.Join(dir, "assets/props/Crate.rbxm"), filepath.Join(dir, "assets/animations/Crate.rbxm")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncAssets(c, map[string]string{"userId": "7"}, false); err != nil {
+		t.Fatal(err)
+	}
+	lock = assetsReadLock(t)
+	if _, ok := lock["props/Crate.rbxm"]; ok || lock["animations/Crate.rbxm"].Type != "Animation" || len(f.uploads) != 2 {
+		t.Errorf("after move: lock = %v, %d uploads", lock, len(f.uploads))
+	}
+
+	// A typed entry that matches is up to date.
+	if err := syncAssets(c, map[string]string{"userId": "7"}, false); err != nil || len(f.uploads) != 2 {
+		t.Errorf("unchanged sync: %v, %d uploads", err, len(f.uploads))
+	}
+}
+
+func TestAssetLockUploadNote(t *testing.T) {
+	a := localAsset{Rel: "animations/Run.rbxm", Kind: assetKind{"Animation", "model/x-rbxm"}, Hash: "h"}
+	if got := (assetLock{}).uploadNote(a); got != "Animation" {
+		t.Errorf("new file note = %q", got)
+	}
+	if got := (assetLock{a.Rel: {ID: "1", Hash: "old"}}).uploadNote(a); got != "Animation" {
+		t.Errorf("changed file note = %q", got)
+	}
+	if got := (assetLock{a.Rel: {ID: "1", Hash: "h"}}).uploadNote(a); got != "Animation, was Model" {
+		t.Errorf("retyped file note = %q", got)
+	}
+}
+
 func TestAssetCreator(t *testing.T) {
 	if _, err := assetCreator(RobloxConfig{}); err == nil {
 		t.Error("no creator accepted")
@@ -222,6 +365,14 @@ func TestParseScriptInjectsAsset(t *testing.T) {
 	}
 	if got := parseScript(cfg, `local x = assets.y`, "shared/M.luau"); strings.Contains(got, body) {
 		t.Error("asset macro injected for '= assets'")
+	}
+	// chnlk-animation tells agents to write uploaded clips as table fields and
+	// warns that passing asset as an argument leaves it undefined.
+	if got := parseScript(cfg, `return { Run = { id = asset "animations/Run.rbxm" } }`, "shared/M.luau"); !strings.Contains(got, body) {
+		t.Error("asset macro not injected for a table field")
+	}
+	if got := parseScript(cfg, `return { Run = def(asset "animations/Run.rbxm") }`, "shared/M.luau"); strings.Contains(got, body) {
+		t.Error("asset macro injected for a call argument; update chnlk-animation §8")
 	}
 }
 

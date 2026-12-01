@@ -131,9 +131,9 @@ Package names must be lowercase, otherwise `use` treats them as services. LSP gl
 
 ## Assets
 
-Put files under `assets/` and reference them with `asset "<path under assets/, forward slashes, with extension>"`. Supported: `.png .jpg .jpeg .bmp .tga` (Image), `.mp3 .ogg .wav .flac` (Audio), `.fbx .gltf .glb .rbxm .rbxmx` (Model), `.mp4 .mov` (Video); others are skipped, hidden files ignored.
+Put files under `assets/` and reference them with `asset "<path under assets/, forward slashes, with extension>"`. Supported: `.png .jpg .jpeg .bmp .tga` (Image), `.mp3 .ogg .wav .flac` (Audio), `.fbx .gltf .glb .rbxm .rbxmx` (Model), `.mp4 .mov` (Video); others are skipped, hidden files ignored. `.rbxm`/`.rbxmx` files under `assets/animations/` upload as Animation instead (saved from Studio, see `chnlk-animation` §8); a saved animation anywhere else uploads as a Model and won't play.
 
-`chainlink assets` uploads only new or changed files and records `{ id, hash }` per path in `assets.lock.json`; a changed file gets a new ID. Commit the lock file. Never hard-code IDs that `asset` can supply. Upload project files this way, not with the Studio MCP's `open_cloud_invoke` (the `rbx-import-asset` and `rbx-open-cloud-usage` skills): that creates a second permanent asset the lock file doesn't know about. If an asset may not be uploaded yet, guard with `ReplicatedStorage:FindFirstChild("assets")` before calling `asset`.
+`chainlink assets` uploads only new or changed files and records `{ id, hash, type }` per path in `assets.lock.json`; a changed file gets a new ID, as does an animation an older ChainLink uploaded as a Model. Commit the lock file. Never hard-code IDs that `asset` can supply. Upload project files this way, not with the Studio MCP's `open_cloud_invoke` (the `rbx-import-asset` and `rbx-open-cloud-usage` skills): that creates a second permanent asset the lock file doesn't know about. If an asset may not be uploaded yet, guard with `ReplicatedStorage:FindFirstChild("assets")` before calling `asset`.
 
 ## Checking a change in Studio
 

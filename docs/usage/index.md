@@ -14,7 +14,7 @@ This creates a `chain.toml` file and sets up a basic project structure:
 - `server/`: Server-side scripts.
 - `shared/`: Shared modules.
 - `prefab/`: Models (`.rbxm`/`.rbxmx`) synced to `ServerStorage`. Starts with `Office.rbxmx`, a Sawblade Entertainment office in dark glass, charcoal and wood: a three-floor building with a lobby, reception and lounge, stairs, office floors with desks and a glass meeting room, a branded entrance canopy and roof logo, and a front plaza with lamps, trees and the spawn.
-- `assets/`: Images, audio, models and videos for `chainlink assets` to upload. Starts with `spawn.png`, the ChainLink logo.
+- `assets/`: Images, audio, models, animations and videos for `chainlink assets` to upload. Starts with `spawn.png`, the ChainLink logo.
 
 The starter `server/ExampleService.luau` puts a copy of the Office in `Workspace`. After `chainlink assets` has uploaded `spawn.png`, it shows the logo on every Decal named `Logo` in the office with `asset "spawn.png"`; until then the spawn keeps Roblox's default decal and the other logo panels stay plain black.
 It also initializes a Git repository if one doesn't already exist.
@@ -61,14 +61,16 @@ chainlink remove name
 The ChainLink plugin for Roblox Studio is installed by `chainlink self-install`.
 
 ### Syncing Assets
-Put images, audio, models and videos in an `assets/` directory, then upload them to Roblox:
+Put images, audio, models, animations and videos in an `assets/` directory, then upload them to Roblox:
 ```bash
 chainlink assets
 ```
 
 Supported files: `.png`, `.jpg`/`.jpeg`, `.bmp`, `.tga` (uploaded as Images), `.mp3`, `.ogg`, `.wav`, `.flac` (Audio), `.fbx`, `.gltf`, `.glb`, `.rbxm`, `.rbxmx` (Models) and `.mp4`, `.mov` (Videos). Other files are skipped with a warning, and hidden files are ignored.
 
-Only new or changed files are uploaded; IDs are kept in `assets.lock.json`. A changed file becomes a new asset with a new ID. Use `--dry-run` to see what would be uploaded. Use the [`asset` macro](../luau%20flavor/macros.md) to reference uploads from code.
+`.rbxm` and `.rbxmx` files under `assets/animations/` (including subfolders) upload as Animations instead of Models. To get one, save the animation in Studio's Animation Editor, which stores it as a `KeyframeSequence` (or `CurveAnimation`) in `ServerStorage`, then right-click it in the Explorer and choose **Save to File**. Reference it like any other asset, for example `asset "animations/Run.rbxm"`. An animation saved anywhere else in `assets/` uploads as a Model and won't play.
+
+Only new or changed files are uploaded; IDs are kept in `assets.lock.json`. A changed file becomes a new asset with a new ID, and so does an animation that an older version of ChainLink uploaded as a Model, since Roblox can't change an asset's type. Use `--dry-run` to see what would be uploaded. Use the [`asset` macro](../luau%20flavor/macros.md) to reference uploads from code.
 
 Assets are owned by the `UserId` or `GroupId` in the `[Roblox]` section of `chain.toml`. Save an Open Cloud API key first with `chainlink login-cloud`; see [Configuration](../setup/configuration.md) for the permissions it needs.
 
