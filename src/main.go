@@ -167,7 +167,7 @@ func main() {
 		// serve runs until interrupted, so show what is already known now.
 		updates.notify(os.Stderr, false)
 		updates = nil
-		if err := serve(); err != nil {
+		if err := serve(os.Args[2:]); err != nil {
 			fail("serving", err)
 		}
 	case "status":
@@ -244,8 +244,8 @@ var usageCommands = [][2]string{
 	{"install [-y]", "Install the tools and packages in chain.toml (-y: don't ask)"},
 	{"add <spec> [--tool|--package]", "Add a tool (owner/repo@tag) or package (scope/name@version)"},
 	{"remove <name>", "Remove a tool or package from chain.toml"},
-	{"serve", "Start the live-sync server for the Studio plugin"},
-	{"status [--wait] [--json]", "Show whether Studio has applied every change serve has synced (exit 1 if not; --wait: until it has, --timeout <d>)"},
+	{"serve [-p <port>]", "Start the live-sync server for the Studio plugin (-p: listen on another port than chainlink.json's)"},
+	{"status [--wait] [--json] [-p <port>]", "Show whether Studio has applied every change serve has synced (exit 1 if not; --wait: until it has, --timeout <d>; -p: serve's port)"},
 	{"check [--json] [paths]", "Type-check (luau-lsp, strict) and lint (selene) the project without Studio (exit 1 on errors)"},
 	{"ui [--port <n>] [--no-open]", "Open a dashboard in the browser to check and fix your setup and run project commands"},
 	{"build <output>", "Build a place (.rbxl/.rbxlx) or src/ as a model (.rbxm/.rbxmx)"},

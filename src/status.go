@@ -272,14 +272,21 @@ func handleStatus(args []string) error {
 	wait := fs.Bool("wait", false, "wait until Studio has applied every change")
 	timeout := fs.Duration("timeout", 30*time.Second, "how long --wait waits")
 	asJSON := fs.Bool("json", false, "print the status as JSON")
+	portFlag := portFlags(fs, "the port chainlink serve listens on (default: chainlink.json's port, or 8013)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
+	if err := checkPort(*portFlag); err != nil {
+		return err
+	}
 
 	port, token := serveAddress()
+	if *portFlag != 0 {
+		port = *portFlag
+	}
 	var st StatusResponse
 	var err error
 	if *wait {

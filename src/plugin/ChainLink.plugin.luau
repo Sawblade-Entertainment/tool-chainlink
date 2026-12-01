@@ -7,6 +7,9 @@ local RunService = game:GetService("RunService")
 local ScriptEditorService = game:GetService("ScriptEditorService")
 local SerializationService = game:GetService("SerializationService")
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local ServerStorage = game:GetService("ServerStorage")
+local Players = game:GetService("Players")
+local StudioService = game:GetService("StudioService")
 
 -- Plugins also load into play-test DataModels. Syncing only makes sense in the edit session.
 if not RunService:IsEdit() then
@@ -19,6 +22,12 @@ local SETTING_TOKEN = "ChainLink_Token"
 local SETTING_LOGS = "ChainLink_ShowLogs"
 local DEFAULT_URL = "http://localhost:8013"
 local MAX_LOG_LINES = 200
+-- The lock lives on ServerStorage so Team Create replicates it to every
+-- collaborator's Studio. Only the Studio holding it syncs into the place.
+local LOCK_ATTR = "ChainLinkLock"
+local LOCK_HEARTBEAT = 10 -- seconds between refreshes while connected
+local LOCK_STALE = 30 -- a lock not refreshed for this long was left by a closed Studio
+local LOCK_SETTLE = 1.5 -- wait for a rival claim to replicate before the first sync
 
 -- ---------- State ----------
 
@@ -441,7 +450,10 @@ themed(function()
     statusDetail.TextColor3 = color(SGC.DimmedText)
 end)
 
+local lockShown = false -- the status panel is showing another Studio's lock
+
 local function setStatus(tone: Tone, title: string, detail: string)
+    lockShown = false
     statusTone = tone
     statusDot.BackgroundColor3 = toneColor(tone)
     statusTitle.Text = title
@@ -784,6 +796,101 @@ local function applyBatch(resp): (boolean, string?)
     return true, nil
 end
 
+-- ---------- Place lock ----------
+
+type Lock = {
+    client: string,
+    user: string,
+    session: string?,
+    since: number, -- when it was claimed, to settle simultaneous claims
+    beat: number, -- last refresh
+}
+
+local userName: string? = nil
+local lockSince = 0
+local lockWritten = 0 -- when this Studio last refreshed its lock
+
+local function now(): number
+    return DateTime.now().UnixTimestamp
+end
+
+local function localUser(): string
+    if userName then
+        return userName
+    end
+    -- GetUserId is plugin-only, so it's missing from the public type definitions.
+    local id: number = (StudioService :: any):GetUserId()
+    local ok, name = pcall(Players.GetNameFromUserIdAsync, Players, id)
+    local resolved = if ok and type(name) == "string" then name elseif id ~= 0 then "user " .. id else "someone"
+    userName = resolved
+    return resolved
+end
+
+local function readLock(): Lock?
+    local raw = ServerStorage:GetAttribute(LOCK_ATTR)
+    if type(raw) ~= "string" then
+        return nil
+    end
+    local ok, lock = pcall(HttpService.JSONDecode, HttpService, raw)
+    if not ok or type(lock) ~= "table" or type(lock.client) ~= "string" or type(lock.beat) ~= "number" then
+        return nil
+    end
+    lock.user = if type(lock.user) == "string" then lock.user else "someone"
+    lock.since = if type(lock.since) == "number" then lock.since else lock.beat
+    return lock
+end
+
+-- rivalLock returns another Studio's lock that is still being refreshed.
+local function rivalLock(): Lock?
+    local lock = readLock()
+    if lock and lock.client ~= clientId and now() - lock.beat < LOCK_STALE then
+        return lock
+    end
+    return nil
+end
+
+local function ownsLock(): boolean
+    local lock = readLock()
+    return lock ~= nil and lock.client == clientId
+end
+
+-- outranks settles two Studios claiming at once: the earlier claim wins and
+-- the client id breaks ties, so both sides agree on the winner.
+local function outranks(a: Lock, sinceB: number, clientB: string): boolean
+    return a.since < sinceB or (a.since == sinceB and a.client < clientB)
+end
+
+-- The lock is session state, not an edit, so it stays out of the undo history.
+local function setLockAttr(value: string?)
+    ServerStorage:SetAttribute(LOCK_ATTR, value)
+end
+
+local function writeLock()
+    setLockAttr(HttpService:JSONEncode({
+        client = clientId,
+        user = localUser(),
+        session = if sessionId ~= "" then sessionId else nil,
+        since = lockSince,
+        beat = now(),
+    }))
+    lockWritten = now()
+end
+
+local function releaseLock()
+    if ownsLock() then
+        setLockAttr(nil)
+    end
+end
+
+local function lockedDetail(lock: Lock): string
+    return lock.user .. " is syncing this place with ChainLink. Connect once they disconnect."
+end
+
+local function showLocked(lock: Lock)
+    setStatus("busy", "Locked by " .. lock.user, lockedDetail(lock))
+    lockShown = true
+end
+
 -- ---------- Connection ----------
 
 -- serverUrl reads the URL field, adding a scheme and dropping trailing slashes.
@@ -819,7 +926,49 @@ end
 local function stop(tone: Tone, title: string, detail: string)
     generation += 1
     running = false
+    releaseLock()
     setStatus(tone, title, detail)
+end
+
+-- lostLock stops syncing because another Studio holds the place.
+local function lostLock(lock: Lock)
+    logLine(lock.user .. " holds the ChainLink lock; stopped syncing", "warn")
+    stop("error", "Locked by " .. lock.user, lockedDetail(lock))
+    lockShown = true
+end
+
+-- checkLock keeps the lock while connected. It gives up to a rival that
+-- outranks us, or that took over while this Studio was too busy to refresh
+-- (so its own lock looked abandoned); otherwise it reclaims a lock that was
+-- cleared, went stale or lost a race. With refresh, it also renews our own.
+-- Returns false once syncing has stopped.
+local function checkLock(refresh: boolean?): boolean
+    if not running then
+        return false
+    end
+    local lock = readLock()
+    if lock and lock.client == clientId then
+        if refresh then
+            writeLock()
+        end
+        return true
+    end
+    local rival = rivalLock()
+    if rival and (outranks(rival, lockSince, clientId) or now() - lockWritten >= LOCK_STALE) then
+        lostLock(rival)
+        return false
+    end
+    writeLock()
+    return true
+end
+
+local function heartbeatLoop(gen: number)
+    while true do
+        task.wait(LOCK_HEARTBEAT)
+        if gen ~= generation or not checkLock(true) then
+            return
+        end
+    end
 end
 
 local function needToken(message: string)
@@ -831,6 +980,11 @@ local function pollLoop(gen: number, baseUrl: string, token: string)
     local host = hostOf(baseUrl)
     local connected = false
     local backoff = 0
+    -- Give a rival Studio's claim time to replicate before writing anything.
+    task.wait(LOCK_SETTLE)
+    if gen ~= generation or not checkLock() then
+        return
+    end
     while gen == generation do
         local url = string.format(
             "%s/changes?since=%d&session=%s&client=%s",
@@ -855,6 +1009,10 @@ local function pollLoop(gen: number, baseUrl: string, token: string)
             end
             connected = true
             backoff = 0
+            -- Never write into a place another Studio has taken over.
+            if not checkLock() then
+                return
+            end
             setStatus("connected", "Connected", "Syncing with " .. host)
             sessionId = body.sessionId
             local applied, err = applyBatch(body)
@@ -914,14 +1072,24 @@ local function connect()
     plugin:SetSetting(SETTING_URL, baseUrl)
     plugin:SetSetting(SETTING_TOKEN, token)
 
+    local rival = rivalLock()
+    if rival then
+        logLine("Can't connect: " .. rival.user .. " holds the ChainLink lock", "warn")
+        showLocked(rival)
+        return
+    end
+
     generation += 1
     running = true
     lastSeq = 0
     sessionId = ""
     syncError = nil
+    lockSince = now()
+    writeLock()
     setStatus("busy", "Connecting…", hostOf(baseUrl))
     logLine("Connecting to " .. baseUrl, "dim")
     task.spawn(pollLoop, generation, baseUrl, token)
+    task.spawn(heartbeatLoop, generation)
 end
 
 local function disconnect()
@@ -942,7 +1110,10 @@ local function probe(reveal: boolean)
     -- A connect or disconnect while the probe was out owns the status now.
     if gen == generation then
         local host = hostOf(baseUrl)
-        if ok and code == 200 then
+        local rival = rivalLock()
+        if rival then
+            showLocked(rival)
+        elseif ok and code == 200 then
             setStatus(
                 "found",
                 "Server found",
@@ -993,12 +1164,30 @@ widget:GetPropertyChangedSignal("Enabled"):Connect(function()
     end
 end)
 
+-- Team Create replicates other Studios' lock changes here.
+local lockConnection = ServerStorage:GetAttributeChangedSignal(LOCK_ATTR):Connect(function()
+    if running then
+        -- Deferred so a burst of replicated writes settles before deciding.
+        task.defer(checkLock)
+    elseif not probing then
+        local rival = rivalLock()
+        if rival then
+            showLocked(rival)
+        elseif lockShown then
+            task.spawn(probe, false)
+        end
+    end
+end)
+
 plugin.Unloading:Connect(function()
     generation += 1
     running = false
+    releaseLock()
     themeConnection:Disconnect()
+    lockConnection:Disconnect()
 end)
 
 toggleButton:SetActive(widget.Enabled)
 setStatus("idle", "Not connected", IDLE_DETAIL)
+task.spawn(localUser) -- look the name up now so claiming the lock doesn't wait on it
 task.spawn(probe, true)

@@ -349,3 +349,26 @@ func TestStatusCommandErrors(t *testing.T) {
 		t.Fatal("extra argument accepted")
 	}
 }
+
+func TestStatusCommandPortFlag(t *testing.T) {
+	serveSetLongPoll(t, time.Minute)
+	statusResetWarnings(t)
+	s := serveNewServer(t, defaultConfig())
+	ts := serveHTTP(t, s)
+	out := statusCommandSetup(t, ts, "")
+	u, _ := url.Parse(ts.URL)
+
+	// chainlink.json names a port nothing listens on; -p points at the real one.
+	if err := os.WriteFile(configFileName, []byte(`{"port": 1}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := handleStatus([]string{"-p", u.Port()}); !errors.Is(err, errNotInSync) {
+		t.Fatalf("-p %s: err = %v\n%s", u.Port(), err, out)
+	}
+	if !strings.Contains(out.String(), "no plugin connected") {
+		t.Errorf("output:\n%s", out)
+	}
+	if err := handleStatus([]string{"-p", "99999"}); err == nil || !strings.Contains(err.Error(), "out of range") {
+		t.Errorf("-p 99999: err = %v", err)
+	}
+}

@@ -39,7 +39,7 @@ chainlink add scope/name@version --package
 # Remove a tool or package
 chainlink remove name
 
-# Start the ChainLink server
+# Start the ChainLink server (-p <port> to use another port than chainlink.json's)
 chainlink serve
 
 # Type-check and lint the project without Studio (exit 1 on errors)

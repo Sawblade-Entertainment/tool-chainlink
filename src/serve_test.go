@@ -1306,3 +1306,26 @@ func BenchmarkClassify(b *testing.B) {
 		classify(cfg, "server/services/combat/DamageService.luau", false)
 	}
 }
+
+func TestParseServeArgs(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want int
+		bad  bool
+	}{
+		{nil, 0, false},
+		{[]string{"-p", "9000"}, 9000, false},
+		{[]string{"--port", "9001"}, 9001, false},
+		{[]string{"-p=9002"}, 9002, false},
+		{[]string{"--port=9003"}, 9003, false},
+		{[]string{"-p", "70000"}, 0, true},
+		{[]string{"-p", "-1"}, 0, true},
+		{[]string{"-p", "abc"}, 0, true},
+		{[]string{"extra"}, 0, true},
+	} {
+		got, err := parseServeArgs(tc.args)
+		if (err != nil) != tc.bad || (!tc.bad && got != tc.want) {
+			t.Errorf("parseServeArgs(%q) = %d, %v", tc.args, got, err)
+		}
+	}
+}

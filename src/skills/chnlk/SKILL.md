@@ -16,7 +16,7 @@ Tool/package manager, Studio sync server, Open Cloud uploader and Luau flavor (b
 | `chainlink add owner/repo@tag --tool` | Add a tool |
 | `chainlink add scope/name@version --package` | Add a package |
 | `chainlink remove <name>` | Remove a tool or package |
-| `chainlink serve` | Live-sync server for the Studio plugin (port 8013) |
+| `chainlink serve [-p <port>]` | Live-sync server for the Studio plugin (port 8013 or chainlink.json's; `-p` overrides). Only one Studio syncs a place at a time: others show "Locked by <user>" |
 | `chainlink check [--json] [paths]` | Type-check (luau-lsp, strict, with `use`/`new` resolved so module types flow) and lint (selene, when the project has `selene.toml`) without Studio; skips generated scripts (Blink output); prints `file:line:col: severity[code]: message` with the file's own line numbers; exit 1 on errors |
 | `chainlink status [--wait] [--timeout 30s] [--json]` | Whether the Studio plugin has applied every change `serve` has seen; exit 1 if not. `--wait` waits until it has |
 | `chainlink ui [--port N] [--no-open]` | Browser dashboard of the setup and project, with buttons for the fixes |

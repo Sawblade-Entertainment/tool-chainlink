@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"log"
 	"net"
@@ -1436,8 +1437,44 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 // ---------- Entry ----------
 
-func serve() error {
+// portFlags registers -p and --port on fs, both setting the returned value.
+func portFlags(fs *flag.FlagSet, usage string) *int {
+	port := new(int)
+	fs.IntVar(port, "p", 0, usage)
+	fs.IntVar(port, "port", 0, usage)
+	return port
+}
+
+// checkPort rejects ports outside 1-65535; 0 means "not set".
+func checkPort(port int) error {
+	if port < 0 || port > 65535 {
+		return fmt.Errorf("port %d is out of range (1-65535)", port)
+	}
+	return nil
+}
+
+// parseServeArgs reads `chainlink serve [-p <port>]`. A port of 0 means use chainlink.json's.
+func parseServeArgs(args []string) (int, error) {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	port := portFlags(fs, "port to listen on (default: chainlink.json's port, or 8013)")
+	if err := fs.Parse(args); err != nil {
+		return 0, err
+	}
+	if fs.NArg() > 0 {
+		return 0, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	return *port, checkPort(*port)
+}
+
+func serve(args []string) error {
+	port, err := parseServeArgs(args)
+	if err != nil {
+		return err
+	}
 	cfg := loadConfig()
+	if port != 0 {
+		cfg.Port = port
+	}
 
 	root, err := os.Getwd()
 	if err != nil {
@@ -1475,6 +1512,11 @@ func serve() error {
 	go s.watchLoop()
 
 	addr := fmt.Sprintf("127.0.0.1:%d", cfg.Port)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		// Usually another serve (or app) has the port; Windows reports it as WSAEADDRINUSE.
+		return fmt.Errorf("%w\nIs another chainlink serve running? Pick another port with: chainlink serve -p <port>", err)
+	}
 	log.Printf("%s on %s %s", paint(colorStderr, "Listening", sgrBold, sgrGreen), paint(colorStderr, "http://"+addr, sgrBold, sgrCyan), paint(colorStderr, "(session "+s.queue.sessionID+")", sgrDim))
 	for _, r := range cfg.Roots {
 		log.Printf("  %-8s -> %s", r.Dir+"/", r.Target)
@@ -1496,5 +1538,5 @@ func serve() error {
 	log.Println("Press Ctrl+C to stop.")
 
 	srv := &http.Server{Addr: addr, Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second}
-	return srv.ListenAndServe()
+	return srv.Serve(ln)
 }
