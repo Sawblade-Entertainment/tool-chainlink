@@ -460,7 +460,7 @@ var retiredSkills = map[string]retiredSkill{
 	"roblox-security":     {"chnlk-security", []string{"71216aad47e0c9ac266f51e487a3be89bdf1278375d61b1f9ccc22cee578e8e8"}},
 	"roblox-testing":      {"chnlk-testing", []string{"cbb5555b8a80325e303c002a6d151cf6af417f1c5e6c279e07a43f44c4b19cc0"}},
 	"roblox-ui-design":    {"chnlk-ui-design", []string{"50322d0403e6a577fce2965099d91151e407f0bea5400814b86c69aaf9b41d9d"}},
-	"chainlink-model":     {"", []string{"4631acafb2ee794a5a6a31086f5267255c20957ceb33e044ef47b7a1f37389b1"}},
+	"chainlink-model":     {"chnlk-blender", []string{"4631acafb2ee794a5a6a31086f5267255c20957ceb33e044ef47b7a1f37389b1"}},
 	"roblox-builder":      {"", []string{"2cf5b2da3588a746b0f3a86d1cdd685fcb085ee7010a876ef10ecd50009b124b"}},
 	"roblox-combat":       {"", []string{"820d46dae1db624b0c72818be91e2636d13e57287b5389312299abd2048ea7b1"}},
 	"roblox-game-design":  {"", []string{"588a30c6cabf74e98fbe0b3165f1f37275644e53af7fb504bf383cda1411de2d"}},

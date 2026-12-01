@@ -101,6 +101,7 @@ Install the ChainLink skills that ship with ChainLink. They teach Claude Code ge
 | `chnlk-market` | Selling with razormarket: developer products, game passes, subscriptions, prices, Roblox Plus |
 | `chnlk-audio` | Sounds, SoundGroups, client vs server playback, the Audio API |
 | `chnlk-animation` | Animators and tracks, priorities, which side plays what, gameplay timing vs markers, procedural animation, animation IDs |
+| `chnlk-blender` | 3D models in Blender (Blender MCP or headless) from reference images: budgets, natural vs manufactured shapes, texturing and baking, FBX export to `assets/`, review against the references and in Studio |
 
 They are written to work alongside the skills built into the Roblox Studio MCP (`rbx-unit-test`, `rbx-network-simulator`, `rbx-perf-profiling`, `rbx-scene-analysis`, `rbx-device-simulator-lua` and others) and point to them for what those cover.
 
@@ -115,7 +116,7 @@ With `--project`, ChainLink also writes a short ChainLink section to the project
 
 The skills are built into the `chainlink` binary, so this works offline and installs the versions that match your ChainLink. A skill that is already installed and matches is left alone, and one that differs (because you edited it, or it came from another ChainLink version) is skipped; pass `--force` to replace it. After `chainlink update`, run `chainlink skills --force` to bring installed skills up to date.
 
-ChainLink v0.2.5 and v0.2.6 installed these skills under older names (`chainlink`, `blink`, `vide`, `roblox-*`) along with `chainlink-model`, `roblox-builder`, `roblox-combat` and `roblox-game-design`, which are no longer bundled. `chainlink skills` removes any of those it finds that are unchanged from what those versions installed, and keeps (and lists) ones you edited or linked, which you can delete yourself. `--path` takes the skills directory itself; if it names a `.claude` directory, the skills go in its `skills/` folder. Flags can use one or two dashes (`-project` or `--project`).
+ChainLink v0.2.5 and v0.2.6 installed these skills under older names (`chainlink`, `blink`, `vide`, `roblox-*`, and `chainlink-model`, now `chnlk-blender`) along with `roblox-builder`, `roblox-combat` and `roblox-game-design`, which are no longer bundled. `chainlink skills` removes any of those it finds that are unchanged from what those versions installed, and keeps (and lists) ones you edited or linked, which you can delete yourself. `--path` takes the skills directory itself; if it names a `.claude` directory, the skills go in its `skills/` folder. Flags can use one or two dashes (`-project` or `--project`).
 
 ### Serving
 Start the ChainLink server for integrated development:

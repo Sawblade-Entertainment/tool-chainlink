@@ -148,7 +148,7 @@ The user's Studio is usually already open and synced by a running `chainlink ser
 
 1. Read `chain.toml` and neighbouring files; match their style and folder names.
 2. `chainlink add ...`, then `chainlink install`.
-3. Server logic in `server/*Service.luau`, client logic in `client/*Controller.luau`, shared code/data in `shared/`. Load the topic skill first when one applies: `chnlk-data` (saves), `chnlk-input` (controls), `chnlk-market` (selling), `chnlk-moderation` (text players show each other), `chnlk-animation`, `chnlk-audio`, `chnlk-blink` (networking), `chnlk-vide` and `chnlk-ui-design` (UI).
+3. Server logic in `server/*Service.luau`, client logic in `client/*Controller.luau`, shared code/data in `shared/`. Load the topic skill first when one applies: `chnlk-data` (saves), `chnlk-input` (controls), `chnlk-market` (selling), `chnlk-moderation` (text players show each other), `chnlk-animation`, `chnlk-audio`, `chnlk-blender` (3D models), `chnlk-blink` (networking), `chnlk-vide` and `chnlk-ui-design` (UI).
 4. Clone prefabs from `ServerStorage` in Services; author `.rbxmx` in Studio, not by hand.
 5. New images/sounds go in `assets/` and are referenced with `asset`; ask before running `chainlink assets`.
 6. Run `chainlink check`, then check it in Studio (above).
