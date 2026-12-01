@@ -1,6 +1,6 @@
 ---
 name: chnlk-data
-description: Player data and other persistent data for Roblox games built with ChainLink. Use when the user adds or reviews saving and loading progress, a DataService, DataStoreService, razordata profiles, session locking, lost progress, rollbacks or duplicated items, "my data didn't save", changing the save format or writing migrations, autosave, DataStore throttling, request budgets and retries, global leaderboards with OrderedDataStore, cross-server state with MemoryStoreService, or testing data without touching live saves. Teaches razordata (vibeonline/razordata) when it is in chain.toml, with short guidance for plain DataStores.
+description: Player data and other persistent data for Roblox games built with ChainLink: saving and loading with razordata (vibeonline/razordata) or plain DataStores, a DataService, session locking, lost, rolled-back or duplicated progress, migrations, autosave and request budgets, OrderedDataStore leaderboards, MemoryStoreService, and testing without touching live saves.
 ---
 
 # Roblox Data
@@ -58,152 +58,19 @@ Things that bite:
   string keys.
 - **Quick rejoin to the same server.** While a profile is releasing it is
   still loaded, and `LoadProfile` returns it; it then dies and the new
-  session's changes go nowhere. Track keys being released (below).
+  session's changes go nowhere. Track keys being released (section 2).
 
 ## 2. DataService
 
-On ChainLink's hooks: `playerAdded` runs in its own thread and may yield,
-and `playerRemoving` hooks are awaited at shutdown. No `close` hook is needed
-for profiles: razordata's own `BindToClose` releases them all within 25 s
-(`close` hooks share that window), and a second `Release` just returns `false`.
+One server `DataService` owns every player's profile, on ChainLink's `playerAdded` (its own thread, may yield) and `playerRemoving` (awaited at shutdown) hooks. razordata's own `BindToClose` releases profiles at shutdown, so no `close` hook is needed.
 
-```lua
--- server/DataService.luau
-local DataStoreService = use "DataStoreService"
-local Players = use "Players"
-local RunService = use "RunService"
-local RazorData = use "razordata"
-local Migrations = use "./data/Migrations" -- plain module, unit-testable (section 5)
+`references/dataservice.md` has the complete Service to copy. Its rules:
 
-export type Save = {
-    coins: number,
-    inventory: { string },
-    settings: { music: boolean },
-    purchases: { [string]: number }, -- PurchaseId -> os.time()
-}
-
-local TEMPLATE: Save = { coins = 0, inventory = {}, settings = { music = true }, purchases = {} }
-
-mod.priority = -100 -- create the store before other Services' init
-
-local store: any -- nil in Studio without DataStore access
-local profiles: { [Player]: any } = {}
-local releasing: { [string]: boolean } = {}
-local closing: { [Player]: boolean } = {} -- final write started; get() returns nil
-local unsaved: { [Player]: Save } = {} -- Studio only (section 8)
-
-function mod:init()
-    local name = if RunService:IsStudio() then "PlayerData-dev" else "PlayerData"
-    if RunService:IsStudio() then
-        -- One quick read fails at once without API access or in an unpublished place,
-        -- where RazorData.new would error here and every load would retry for ~30 s.
-        local ok, err = pcall(function()
-            DataStoreService:GetDataStore(name):GetAsync("probe")
-        end)
-        if not ok then
-            warn(`[DataService] No DataStore access in Studio; progress won't save: {err}`)
-            return
-        end
-    end
-    store = RazorData.new({
-        Name = name,
-        Template = TEMPLATE,
-        Migrations = Migrations,
-        LockTimeout = 600, -- default 1800 locks a crashed server's players out for 30 min
-    })
-end
-
--- Defaults in memory, never written (section 3). Never on a live server.
-local function startUnsaved(player: Player)
-    unsaved[player] = RazorData.Migrations.Reconcile({}, TEMPLATE) :: Save -- deep copy
-    player:SetAttribute("DataUnsaved", true) -- the client shows "progress won't save"
-end
-
-local function release(profile: any)
-    releasing[profile.Key] = true
-    -- pcall: if Release ever threw, the key would stay "releasing" and never load here again.
-    local ok, err = pcall(profile.Release, profile)
-    if not ok then
-        warn(`[DataService] Release {profile.Key} errored: {err}`)
-    end
-    releasing[profile.Key] = nil
-end
-
--- Loads a key, never returning a profile that is still being released here.
-local function load(key: string): (any?, string?)
-    while true do
-        while releasing[key] do
-            task.wait()
-        end
-        local profile, err = store:LoadProfile(key)
-        if not releasing[key] then
-            return profile, err
-        end
-    end
-end
-
-function mod:playerAdded(player: Player)
-    if not store then
-        startUnsaved(player)
-        return
-    end
-    local profile, err = load(tostring(player.UserId))
-    if not profile then
-        warn(`[DataService] {player.Name}: {err}`)
-        if RunService:IsStudio() then
-            startUnsaved(player)
-        else
-            player:Kick("Your data couldn't load. Please rejoin in a minute.")
-        end
-        return
-    end
-    if not player:IsDescendantOf(Players) then -- left while loading
-        release(profile)
-        return
-    end
-    profile:AddUserId(player.UserId)
-    profile.Released:Connect(function(reason: string)
-        if profiles[player] == profile then
-            profiles[player] = nil
-        end
-        if reason == "LostLock" and player:IsDescendantOf(Players) then
-            player:Kick("Your data was loaded on another server. Please rejoin.")
-        end
-    end)
-    profiles[player] = profile
-end
-
-function mod:playerRemoving(player: Player)
-    local profile = profiles[player]
-    if profile and profile:IsActive() then
-        -- Final changes (playtime etc.) go here. Then wait one frame so other Services'
-        -- playerRemoving hooks make theirs: Release encodes the save as soon as it starts.
-        task.wait()
-        closing[player] = true -- a change from here on would be lost, so get() returns nil
-        release(profile)
-    end
-    profiles[player] = nil
-    closing[player] = nil
-    unsaved[player] = nil
-end
-
--- The loaded save, or nil while loading, after leaving, or if it failed to load.
-function mod.get(player: Player): Save?
-    local profile = profiles[player]
-    if profile and profile:IsActive() and not closing[player] then
-        return profile.Data :: Save
-    end
-    return unsaved[player]
-end
-
--- Yields until the save has loaded; nil if the player left (a failed load kicks).
-function mod.waitFor(player: Player): Save?
-    while not profiles[player] and not unsaved[player] and player:IsDescendantOf(Players) do
-        task.wait(0.1)
-    end
-    return mod.get(player)
-end
-```
+- `mod.priority = -100`, so the store exists before other Services' `init`. Create it in `init` with `RazorData.new({ Name, Template, Migrations, LockTimeout = 600 })` (the default 1800 locks a crashed server's players out for 30 min). In Studio, use a `-dev` name and probe it once with a `pcall`ed `GetAsync`; on failure, warn and leave the store nil so every player gets an unsaved session (section 8).
+- `export type Save` and the `TEMPLATE` live here. Keep `purchases: { [string]: number }` (PurchaseId → `os.time()`) in it for section 7.
+- `playerAdded`: load through a wrapper that waits while this server is still releasing the same key (quick rejoin), and loads again if a release started meanwhile. On `nil, err`, kick on live servers and start an unsaved session only in Studio. If the player left during the load, release at once. Otherwise `AddUserId`, and on `Released` clear the entry and kick on `"LostLock"`.
+- `playerRemoving`: `task.wait()` one frame so other Services' final changes land, mark the player closing, then release, `pcall`ed so a throw can't leave the key stuck as releasing.
+- `get(player): Save?` returns nil while loading, once closing, and after a failed load (or the unsaved copy). `waitFor(player)` yields until the save loads or the player leaves.
 
 - Other Services' hooks run alongside these, each in its own thread. In
   `playerAdded` they `Data.waitFor(player)` (priority only orders `init`). In
@@ -299,7 +166,8 @@ unit-tested with fixture saves (`chnlk-testing`, the Studio MCP's
 With razormarket in `chain.toml`, it owns `ProcessReceipt`, claims each
 `PurchaseId` in its own DataStore ledger, and grants through the profile. The
 DataService adds two functions; the code is in `chnlk-market` ("Granting
-developer products"), which builds on the `profiles` table above:
+developer products"), which builds on the `profiles` table in
+`references/dataservice.md`:
 
 - `hasPurchase(player, purchaseId)` is razormarket's `IsAlreadyGranted`. It
   waits up to about 10 s for the profile and errors if there is no active
@@ -324,13 +192,13 @@ Studio session can lock or overwrite real saves. Roblox's advice is to turn it
 on only for a separate test version of the game.
 
 - Best: a **test universe** (a published copy) for data work. At minimum, a
-  Studio-only name (`"PlayerData-dev"` above) for every store, ordered ones
+  Studio-only name (`"PlayerData-dev"` in the sample) for every store, ordered ones
   included. (MemoryStore data is already separate in Studio.)
 - Without API access, DataStore calls error (403); in an unpublished place
   `GetDataStore` itself errors. razordata alone would retry each load for
   about 30 s, and `RazorData.new` erroring in `init` makes the bootstrapper
   drop DataService, so every save is silently nil. Probe once in Studio and
-  fall back to unsaved sessions that say so on screen (the sample's `init`),
+  fall back to unsaved sessions that say so on screen (the sample's `init`, `references/dataservice.md`),
   never to one that pretends to persist. razormarket's `UseLedger = false` is
   for this case only.
 - To inspect a test key, run `DataStoreService` through `execute_luau`

@@ -1,6 +1,6 @@
 ---
 name: chnlk-animation
-description: Animate characters, NPCs and rigs in Roblox games built with ChainLink. Use whenever the user plays, layers, blends or stops animations (Animator, AnimationTrack, LoadAnimation, AnimationController), sets priorities, weights, fades, looping or speed, replaces the default walk/run/idle animations, syncs hits, sounds or VFX to animation event markers, animates NPCs or crowds, writes procedural animation (Motor6D or AnimationConstraint Transform, IKControl look-at, aim, hands on a wheel, foot placement, bones on skinned meshes), or reports animations that don't play, play only for one player, T-pose, freeze the legs, hitch or leak memory, even if they only say "make the attack swing" or "the NPC just stands there". Covers loading tracks once, which side plays what so it replicates, server-timed gameplay, cleanup, and where animation IDs live and who must own them.
+description: Animate characters, NPCs and rigs in Roblox games built with ChainLink: loading and playing tracks (Animator, AnimationTrack), priorities, blending, fades, replacing the default walk/idle, event markers, procedural animation (Motor6D or AnimationConstraint Transform, IKControl, bones), and animations that don't play, T-pose, freeze the legs, show for only one player or leak memory, even if they only say "make the attack swing".
 ---
 
 # Roblox Animation
@@ -59,94 +59,15 @@ local Animations: { [string]: Def } = {
 return Animations
 ```
 
-```lua
--- client/AnimController.luau: the local character's animations (its Animator replicates them).
--- Not "AnimationController.luau": that's a Roblox class name.
-local Players = use "Players"
-local ContentProvider = use "ContentProvider"
-local Animations = use "/shared/Animations"
+One Controller per rig owner loads them. `references/controllers.md` §1 has a complete `client/AnimController.luau`; its rules:
 
-type Loaded = { tracks: { [string]: AnimationTrack }, connections: { RBXScriptConnection } }
-
-local animations: { [string]: Animation } = {}
-local loaded: Loaded? = nil
-
-local function unload()
-	if not loaded then return end
-	for _, connection in loaded.connections do
-		connection:Disconnect()
-	end
-	for _, track in loaded.tracks do
-		track:Stop(0)
-		track:Destroy()
-	end
-	loaded = nil
-end
-
-local function load(character: Model)
-	unload()
-	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	local animator = humanoid:WaitForChild("Animator") :: Animator -- made by the server, so tracks replicate
-	if not character:IsDescendantOf(workspace) then
-		character.AncestryChanged:Wait() -- LoadAnimation errors until the Animator is in Workspace
-	end
-	if Players.LocalPlayer.Character ~= character or not character:IsDescendantOf(workspace) then
-		return -- respawned or removed while we waited
-	end
-	local tracks: { [string]: AnimationTrack } = {}
-	for name, def in Animations do
-		local track = animator:LoadAnimation(animations[name])
-		track.Priority = def.priority
-		track.Looped = def.looped
-		tracks[name] = track
-	end
-	local connections = {
-		-- connect once per load, never per play
-		tracks.Slash:GetMarkerReachedSignal("Hit"):Connect(function(_param: string)
-			-- cosmetic only: swing sound, trail, camera shake (§5)
-		end),
-	}
-	loaded = { tracks = tracks, connections = connections }
-end
-
--- Returns the track so callers can AdjustSpeed; don't keep it past this character's life
-function mod.play(name: string, speed: number?): AnimationTrack?
-	local track = loaded and loaded.tracks[name]
-	if not track then return nil end
-	track:Play(Animations[name].fade, 1, speed or 1)
-	return track
-end
-
-function mod.stop(name: string)
-	local track = loaded and loaded.tracks[name]
-	if track and track.IsPlaying then
-		track:Stop(Animations[name].fade)
-	end
-end
-
-function mod:init()
-	for name, def in Animations do
-		local animation = new "Animation"
-		animation.Name = name
-		animation.AnimationId = def.id
-		animations[name] = animation
-	end
-end
-
-function mod:start()
-	local player = Players.LocalPlayer
-	player.CharacterAdded:Connect(load)
-	player.CharacterRemoving:Connect(unload)
-	if player.Character then
-		task.spawn(load, player.Character)
-	end
-	local list = {}
-	for _, animation in animations do
-		table.insert(list, animation)
-	end
-	pcall(ContentProvider.PreloadAsync, ContentProvider, list) -- no hitch on first play
-end
-```
+- Make one `Animation` instance per ID in `mod:init`, never per play.
+- On `CharacterAdded`, wait for the server-made `Animator`, wait until the character is in Workspace, and bail if the player respawned meanwhile. Then load every clip once, setting `Priority` and `Looped` from the module.
+- Connect marker signals once per load, not per play.
+- On `CharacterRemoving`, disconnect those connections, then `Stop(0)` and `Destroy` every track.
+- `pcall(ContentProvider.PreloadAsync, ...)` the `Animation`s in `mod:start` so the first play doesn't hitch.
+- Expose `play(name, speed?)` returning the track (for `AdjustSpeed`) and `stop(name)`, both using the module's fade.
+- Don't name it `AnimationController.luau`: that's a Roblox class name.
 
 - `LoadAnimation` makes a **new** track on every call. To find a track other code loaded, use `animator:GetTrackByAnimationId(id)`; never call `LoadAnimation` to "get" one.
 - `track.Length` is 0 until the clip has loaded. Preload (above, or in the loading screen) and guard any math on `Length`.
@@ -189,49 +110,11 @@ Priorities from low to high: `Core`, `Idle`, `Movement`, `Action`, `Action2`, `A
 
 The animation shows the move; shared config times it, and the server acts on config time:
 
-```lua
--- shared/Moves.luau: gameplay timing lives here, not in the clip
-export type Move = { anim: string, windup: number, active: number, recovery: number, damage: number }
+- Gameplay timing (`windup`, `active`, `recovery`, `damage`) lives in a shared `shared/Moves.luau`, not in the clip.
+- The server's handler (validated and rate-limited) marks the player busy for the whole move and runs its own hit query after `windup` with `task.delay`, re-checking that the attacker is alive and not stunned.
+- The client plays the clip at once on input and stretches it to the server's timing: `track:AdjustSpeed(track.Length / (windup + active + recovery))`.
 
-local Moves: { [string]: Move } = {
-	Slash = { anim = "Slash", windup = 0.25, active = 0.1, recovery = 0.35, damage = 12 },
-}
-
-return Moves
-```
-
-```lua
--- server/CombatService.luau (excerpt): called from a validated, rate-limited Blink handler
-local Moves = use "/shared/Moves"
-
-local busyUntil: { [Player]: number } = {}
-
-function mod.useMove(player: Player, name: string)
-	local move = Moves[name]
-	local now = os.clock()
-	if not move or (busyUntil[player] or 0) > now then return end
-	busyUntil[player] = now + move.windup + move.active + move.recovery
-	task.delay(move.windup, function()
-		-- re-check the attacker is alive and not stunned, then run the server's own hit query
-	end)
-end
-
-function mod:playerRemoving(player: Player)
-	busyUntil[player] = nil
-end
-```
-
-```lua
--- client/MoveController.luau (excerpt), on input: play at once, stretched to the server's timing
-local AnimController = use "./AnimController"
-local Moves = use "/shared/Moves"
-
-local move = Moves.Slash
-local track = AnimController.play(move.anim)
-if track and track.Length > 0 then
-	track:AdjustSpeed(track.Length / (move.windup + move.active + move.recovery))
-end
-```
+`references/controllers.md` §2 has the module, the `CombatService` excerpt and the client side.
 
 Why the server doesn't wait for the client's marker: markers fire only on the machine playing the track; an exploiter can send "hit now" whenever they like, skip the animation or speed it up; a clip that hasn't loaded fires no markers; and a throttled Animator skips frames. (`chnlk-security` covers validating the request.)
 
@@ -247,28 +130,7 @@ Why the server doesn't wait for the client's marker: markers fire only on the ma
 - **Procedural poses don't replicate.** Send the input (an aim angle over an unreliable Blink event at 10-20 Hz) and let every client pose the rig itself.
 - **`IKControl`** (under the Humanoid or AnimationController) bends a chain from `ChainRoot` to `EndEffector` toward a `Target`: head look-at, hands on a steering wheel, feet on slopes, aiming. Blend it with `Weight` and turn it off with `Enabled = false`.
 
-```lua
--- client/HeadLookController.luau (excerpt): the head follows the camera, on top of the animation
-type Joint = Motor6D | AnimationConstraint
-
--- Luau can't assign through a union, so branch; both classes have Transform
-local function layer(joint: Joint, offset: CFrame)
-	if joint:IsA("AnimationConstraint") then
-		joint.Transform = offset * joint.Transform
-	elseif joint:IsA("Motor6D") then
-		joint.Transform = offset * joint.Transform
-	end
-end
-
-function mod:step(_time: number, _dt: number)
-	local rig = rigs[Players.LocalPlayer] -- { neck: Joint, animator: Animator, root: BasePart }?
-	if not rig or rig.animator.EvaluationThrottled then return end -- last frame's pose has the turn
-	local dir = rig.root.CFrame:VectorToObjectSpace(workspace.CurrentCamera.CFrame.LookVector)
-	layer(rig.neck, CFrame.Angles(0, math.clamp(math.atan2(-dir.X, -dir.Z), -MAX_YAW, MAX_YAW), 0))
-end
-```
-
-Read `references/procedural.md` for the full look-at Controller (finding joints of either class, replicating the angle), IK hands on a steering wheel, bones on skinned meshes, and posing a deterministic or rollback sim (fighters) from sim state instead of the Animator's clock.
+Read `references/procedural.md` for code: finding joints of either class (Luau can't assign `Transform` through a `Motor6D | AnimationConstraint` union, so branch), a head look-at that follows the camera and replicates the angle, IK hands on a steering wheel, bones on skinned meshes, and posing a deterministic or rollback sim (fighters) from sim state instead of the Animator's clock.
 
 ## 7. Leaks and cleanup
 

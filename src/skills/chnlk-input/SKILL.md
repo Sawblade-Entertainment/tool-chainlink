@@ -1,6 +1,6 @@
 ---
 name: chnlk-input
-description: Player input for Roblox games built with ChainLink — keyboard/mouse, gamepad, touch and VR mapped to game actions in one client InputController, using razorinput (vibeonline/razorinput) and ChainLink's mod:input hook. Use when the user adds or changes controls, keybinds or rebinding, mobile thumbsticks/buttons/gestures, gamepad or controller support, mouse lock or a custom camera, rumble/haptics, button prompts or glyphs that follow the device, or sends player input to the server; whenever chain.toml lists razorinput; and when input misbehaves ("typing in chat makes me move", keys stuck after alt-tab, touch buttons dead, a trigger fires many times). Also covers Roblox's Input Action System, UserInputService and ContextActionService for projects without razorinput.
+description: Player input for Roblox games built with ChainLink: keyboard/mouse, gamepad, touch and VR mapped to actions in one client InputController, with razorinput (vibeonline/razorinput) or Roblox's Input Action System, UserInputService and ContextActionService. Use for controls, keybinds and rebinding, mobile buttons and gestures, controller support, mouse lock, custom cameras, haptics, device-aware button prompts, sending input to the server, or input bugs such as moving while typing in chat or stuck keys.
 ---
 
 # Player input

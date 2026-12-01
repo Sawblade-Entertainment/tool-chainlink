@@ -1,6 +1,6 @@
 ---
 name: chnlk-market
-description: Sell things for Robux in a ChainLink Roblox game with razormarket (vibeonline/razormarket), the package that owns MarketplaceService.ProcessReceipt. Use whenever the user adds or reviews developer products, game passes, experience subscriptions, purchase prompts, shop prices, granting a purchase into player data, Roblox Plus (formerly Premium) perks, Robux transfers, or asks why a purchase didn't grant or granted twice, even if they never say "razormarket". Covers RazorMarket.Configure/HandleProduct/HandleGamePass/HandleSubscription/Start in a MarketService, wiring IsAlreadyGranted and grants to the razordata profile, regional and Plus prices, policy rules and testing. Purchases cost real money: never grant one twice or lose one.
+description: Sell things for Robux in a ChainLink Roblox game with razormarket (vibeonline/razormarket), which owns MarketplaceService.ProcessReceipt: developer products, game passes, subscriptions, purchase prompts, prices, granting purchases into player data, Roblox Plus (formerly Premium) perks, and purchases that didn't grant or granted twice, even if they never say "razormarket". Purchases cost real money: never grant one twice or lose one.
 ---
 
 # Selling with razormarket
@@ -64,7 +64,7 @@ razormarket runs a product handler only for a player in this server, after `IsAl
 3. **Keep it fast.** After `ClaimTimeout` (60 s) another server may take the claim over.
 4. **Never grant into data that won't be saved**, such as a stand-in profile used because the real one failed to load.
 
-The purchase side of the razordata `DataService` from `chnlk-data`, which loads `profiles` and handles session locking and migrations:
+The purchase side of the razordata `DataService` from `chnlk-data` (`references/dataservice.md`), which loads `profiles` and handles session locking and migrations:
 
 ```lua
 -- server/DataService.luau (purchase part; Save has purchases: { [string]: number })

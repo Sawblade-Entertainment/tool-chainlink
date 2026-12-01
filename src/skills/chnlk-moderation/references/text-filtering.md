@@ -1,6 +1,120 @@
 # Text filtering: more patterns
 
-Builds on section 1 of `SKILL.md` and its `PlayerTextService` (`claim`, `clean`, `forEveryone`). Source pages: `ui/text-filtering`, `chat/guidelines`, `ui/temporary-limits`, and the `TextService` and `TextFilterResult` API pages.
+Code and patterns for section 1 of `SKILL.md`. Later sections build on the `PlayerTextService` (`claim`, `clean`, `forEveryone`) below. Source pages: `ui/text-filtering`, `chat/guidelines`, `ui/temporary-limits`, and the `TextService` and `TextFilterResult` API pages.
+
+## PlayerTextService and a sign
+
+The steps of `SKILL.md` section 1, in order, for a sign on the player's plot: Blink definitions, a reusable `PlayerTextService`, and the `SignService` handler that uses it.
+
+```blink
+-- connection/Signs.blink
+option Casing = Camel
+option RemoteScope = "SIGNS"
+option ServerOutput = "../server/connection/Signs.luau"
+option ClientOutput = "../client/connection/Signs.luau"
+
+event setSignText { From: Client, Type: Reliable, Call: SingleAsync, Data: string(1..100) }
+event signCooldown { From: Server, Type: Reliable, Call: SingleAsync, Data: u8(1..60) }
+```
+
+```lua
+-- server/PlayerTextService.luau
+local TextService = use "TextService"
+
+local COOLDOWN = 60 -- Roblox's rule for player text that others can see
+-- By UserId, not Player: a player who leaves and rejoins keeps their slot.
+local lastSubmit: { [number]: { [string]: number } } = {}
+
+-- Claims the player's slot for a kind of surface ("sign", "petName").
+-- All signs share one key, so a player can't rotate between them to talk.
+-- Returns 0 when claimed, otherwise the whole seconds left.
+function mod.claim(player: Player, surface: string): number
+	local bySurface = lastSubmit[player.UserId]
+	if not bySurface then
+		bySurface = {}
+		lastSubmit[player.UserId] = bySurface
+	end
+	local now = os.clock()
+	local last = bySurface[surface]
+	if last and now - last < COOLDOWN then
+		return math.ceil(COOLDOWN - (now - last))
+	end
+	bySurface[surface] = now
+	return 0
+end
+
+-- Cleaned text, or nil when there is nothing valid to show.
+function mod.clean(text: string, maxChars: number): string?
+	if utf8.len(text) == nil then
+		return nil -- invalid UTF-8
+	end
+	local cleaned = string.gsub(text, "%c", " ")
+	cleaned = string.match(cleaned, "^%s*(.-)%s*$") or ""
+	local length = utf8.len(cleaned)
+	if cleaned == "" or not length or length > maxChars then
+		return nil
+	end
+	return cleaned
+end
+
+-- Filtered for every viewer, now and after the author leaves. nil = failed.
+function mod.forEveryone(player: Player, text: string): string?
+	local ok, result = pcall(function()
+		local filtered = TextService:FilterStringAsync(text, player.UserId, Enum.TextFilterContext.PublicChat)
+		return filtered:GetNonChatStringForBroadcastAsync()
+	end)
+	if not ok then
+		warn("text filter failed", player.UserId, result)
+		return nil
+	end
+	return result
+end
+
+local function forgetExpired(userId: number)
+	local bySurface = lastSubmit[userId]
+	if not bySurface then return end
+	local now = os.clock()
+	for surface, last in bySurface do
+		if now - last >= COOLDOWN then
+			bySurface[surface] = nil
+		end
+	end
+	if next(bySurface) == nil then
+		lastSubmit[userId] = nil
+	end
+end
+
+function mod:playerRemoving(player: Player)
+	task.delay(COOLDOWN, forgetExpired, player.UserId) -- keep live slots through a rejoin
+end
+```
+
+```lua
+-- server/SignService.luau
+local Signs = use "./connection/Signs"
+local PlayerText = use "./PlayerTextService"
+local PolicyRules = use "./PolicyRulesService" -- SKILL.md section 3
+local Plots = use "./PlotService" -- this game's module: who owns which sign, saving
+
+function mod:start()
+	Signs.setSignText.on(function(player: Player, text: string)
+		local label = Plots.signLabelOf(player) -- looked up on the server, never sent by the client
+		if not label then return end
+		if not PolicyRules.get(player).contentSharing then return end -- the client hides the edit button too
+		local cleaned = PlayerText.clean(text, 100)
+		if not cleaned then return end
+		local wait = PlayerText.claim(player, "sign")
+		if wait > 0 then
+			Signs.signCooldown.fire(player, wait)
+			return
+		end
+		local shown = PlayerText.forEveryone(player, cleaned)
+		if not shown then return end -- keep the old text
+		label.Text = shown -- replicates to everyone, so the broadcast string
+		Plots.saveSign(player, { raw = cleaned, shown = shown })
+	end)
+end
+```
 
 ## Per-viewer strings
 

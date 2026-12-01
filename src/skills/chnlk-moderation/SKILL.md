@@ -1,6 +1,6 @@
 ---
 name: chnlk-moderation
-description: Keep a Roblox game built with ChainLink within Roblox's moderation and safety rules for anything players say, type or create. Use when the user adds or reviews any TextBox or player-written text other players can see (signs, pet/item/plot/guild names, bios, notes, bulletin boards, custom messages), TextService:FilterStringAsync or TextFilterResult, TextChatService (custom channels, whispers, team or proximity chat, chat or admin commands, system messages, a custom chat UI, platform-integrated chat, Quick Words), PolicyService:GetPolicyInfoForPlayerAsync (loot boxes, trading, content sharing by region or age), links to Discord or social media, drawing, painting or pixel canvases, player builds, images, screenshots or media sharing, voice chat, generative AI features, or the content ratings questionnaire and maturity labels. Also use when a game was text-limited (⏱️⏱️⏱️), taken down or moderated over player content.
+description: Keep a Roblox game built with ChainLink within Roblox's moderation and safety rules for anything players say, type or create: player-written text others see (signs, names, bios), TextService filtering, TextChatService (channels, whispers, commands, custom chat UI), PolicyService (loot boxes, trading, content sharing), links, drawing, media sharing, voice, generative AI, content ratings, or a game that was text-limited (⏱️⏱️⏱️) or moderated.
 ---
 
 # Roblox Moderation and Player Safety
@@ -45,115 +45,13 @@ The server does it, because a client can skip any check it runs. Steps, in order
 
 A `TextLabel` on a replicated part shows the same string to everyone, so it must hold the broadcast string. Per-viewer strings only work when each client renders its own copy; see `references/text-filtering.md`.
 
-```blink
--- connection/Signs.blink
-option Casing = Camel
-option RemoteScope = "SIGNS"
-option ServerOutput = "../server/connection/Signs.luau"
-option ClientOutput = "../client/connection/Signs.luau"
+`references/text-filtering.md` starts with the code for these steps: Blink definitions (`setSignText` as `string(1..100)`, a `signCooldown` reply), a reusable `PlayerTextService`, and a `SignService` handler. `PlayerTextService` provides:
 
-event setSignText { From: Client, Type: Reliable, Call: SingleAsync, Data: string(1..100) }
-event signCooldown { From: Server, Type: Reliable, Call: SingleAsync, Data: u8(1..60) }
-```
+- `claim(player, surface)`: one slot per kind of surface (all signs share one, so players can't rotate between them to talk), keyed by `UserId` and kept for 60 s after the player leaves. It returns 0 when claimed, otherwise the seconds left.
+- `clean(text, maxChars)`
+- `forEveryone(player, text)`: the broadcast string, or nil on failure.
 
-```lua
--- server/PlayerTextService.luau
-local TextService = use "TextService"
-
-local COOLDOWN = 60 -- Roblox's rule for player text that others can see
--- By UserId, not Player: a player who leaves and rejoins keeps their slot.
-local lastSubmit: { [number]: { [string]: number } } = {}
-
--- Claims the player's slot for a kind of surface ("sign", "petName").
--- All signs share one key, so a player can't rotate between them to talk.
--- Returns 0 when claimed, otherwise the whole seconds left.
-function mod.claim(player: Player, surface: string): number
-	local bySurface = lastSubmit[player.UserId]
-	if not bySurface then
-		bySurface = {}
-		lastSubmit[player.UserId] = bySurface
-	end
-	local now = os.clock()
-	local last = bySurface[surface]
-	if last and now - last < COOLDOWN then
-		return math.ceil(COOLDOWN - (now - last))
-	end
-	bySurface[surface] = now
-	return 0
-end
-
--- Cleaned text, or nil when there is nothing valid to show.
-function mod.clean(text: string, maxChars: number): string?
-	if utf8.len(text) == nil then
-		return nil -- invalid UTF-8
-	end
-	local cleaned = string.gsub(text, "%c", " ")
-	cleaned = string.match(cleaned, "^%s*(.-)%s*$") or ""
-	local length = utf8.len(cleaned)
-	if cleaned == "" or not length or length > maxChars then
-		return nil
-	end
-	return cleaned
-end
-
--- Filtered for every viewer, now and after the author leaves. nil = failed.
-function mod.forEveryone(player: Player, text: string): string?
-	local ok, result = pcall(function()
-		local filtered = TextService:FilterStringAsync(text, player.UserId, Enum.TextFilterContext.PublicChat)
-		return filtered:GetNonChatStringForBroadcastAsync()
-	end)
-	if not ok then
-		warn("text filter failed", player.UserId, result)
-		return nil
-	end
-	return result
-end
-
-local function forgetExpired(userId: number)
-	local bySurface = lastSubmit[userId]
-	if not bySurface then return end
-	local now = os.clock()
-	for surface, last in bySurface do
-		if now - last >= COOLDOWN then
-			bySurface[surface] = nil
-		end
-	end
-	if next(bySurface) == nil then
-		lastSubmit[userId] = nil
-	end
-end
-
-function mod:playerRemoving(player: Player)
-	task.delay(COOLDOWN, forgetExpired, player.UserId) -- keep live slots through a rejoin
-end
-```
-
-```lua
--- server/SignService.luau
-local Signs = use "./connection/Signs"
-local PlayerText = use "./PlayerTextService"
-local PolicyRules = use "./PolicyRulesService" -- section 3
-local Plots = use "./PlotService" -- this game's module: who owns which sign, saving
-
-function mod:start()
-	Signs.setSignText.on(function(player: Player, text: string)
-		local label = Plots.signLabelOf(player) -- looked up on the server, never sent by the client
-		if not label then return end
-		if not PolicyRules.get(player).contentSharing then return end -- the client hides the edit button too
-		local cleaned = PlayerText.clean(text, 100)
-		if not cleaned then return end
-		local wait = PlayerText.claim(player, "sign")
-		if wait > 0 then
-			Signs.signCooldown.fire(player, wait)
-			return
-		end
-		local shown = PlayerText.forEveryone(player, cleaned)
-		if not shown then return end -- keep the old text
-		label.Text = shown -- replicates to everyone, so the broadcast string
-		Plots.saveSign(player, { raw = cleaned, shown = shown })
-	end)
-end
-```
+The handler finds the sign on the server (never trusting one the client names), checks content sharing, then cleans, claims, filters, sets the label and saves `{ raw, shown }`.
 
 **Store both the raw text and the filtered copy** (`{ raw, shown }`):
 

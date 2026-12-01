@@ -124,7 +124,7 @@ event rareHatch { From: Server, Type: Reliable, Call: SingleAsync, Data: (f64, u
 local TextChatService = use "TextChatService"
 local Players = use "Players"
 local Announce = use "./connection/Announce"
-local PlayerText = use "./PlayerTextService"
+local PlayerText = use "./PlayerTextService" -- references/text-filtering.md
 
 local ADMINS: { [number]: true } = { [1234567] = true } -- server-only, never in ReplicatedStorage
 

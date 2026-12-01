@@ -1,6 +1,6 @@
 ---
 name: chnlk-testing
-description: Testing Roblox games built with ChainLink. Use when the user wants to test a feature in a project with a chain.toml, write or place unit tests (Jest-Lua, TestEZ, Lune), run a local multi-client server or Team Test, build bots or dummy players for PvP testing, test purchases, DataStores, rejoin or leave mid-action, drive play tests through the Roblox Studio MCP, or check a build before publishing a place. Covers what ChainLink changes: where specs live on disk, which test code gets the use/new/asset macros and Service wrapping and which must be plain Luau, and how the bootstrapper affects tests. Use alongside the Studio MCP's rbx-unit-test (writing and running unit tests) and rbx-network-simulator (latency) skills.
+description: Testing Roblox games built with ChainLink: unit tests (Jest-Lua, TestEZ, Lune), where specs live and which test code gets the use/new/asset macros, local multi-client servers and Team Test, bots for PvP, testing purchases, DataStores and rejoins, play tests through the Roblox Studio MCP, and checks before publishing a place. Use alongside the Studio MCP's rbx-unit-test and rbx-network-simulator skills.
 ---
 
 # Roblox Testing
