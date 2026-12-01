@@ -59,10 +59,10 @@ Reject silently (return early, optionally log). Don't tell the client why.
 
 ```lua
 -- server/ShopService.luau
-Shop = use "./connection/Shop"
-Items = use "/shared/Items"
-Data = use "./DataService"
-RateLimit = use "./RateLimitService"
+local Shop = use "./connection/Shop"
+local Items = use "/shared/Items"
+local Data = use "./DataService"
+local RateLimit = use "./RateLimitService"
 
 function mod:start()
     Shop.buyItem.on(function(player: Player, itemId: number)
@@ -203,8 +203,9 @@ untrusted hints, never as the only signal.
 - For combat, the server alone applies damage, and a client-reported hit is
   checked for origin, range, line of sight and the target's recent
   server-side position (with tolerance for lag), never trusted as sent.
-  For purchases, load `chnlk-monetization`; to test with a cheating bot,
-  `chnlk-testing`.
+  For purchases, load `chnlk-market`; for text players show each other,
+  `chnlk-moderation`; for saves, `chnlk-data`; for input sent as intent,
+  `chnlk-input`; to test with a cheating bot, `chnlk-testing`.
 
 ## Review checklist
 

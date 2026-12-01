@@ -130,6 +130,8 @@ explicitly `:Disconnect()`ed.
 - A `while true do task.wait() end` loop started per player is a leak: break
   out of it on `PlayerRemoving` or check `player.Parent`.
 - `BindToRenderStep` must be paired with `UnbindFromRenderStep`.
+- `Animator:LoadAnimation` on every play adds a track that stays until
+  destroyed; load each animation once per rig (`chnlk-animation`).
 - `Tween`s and `Sound`s created ad hoc should be destroyed when finished
   (`tween.Completed:Once(function() tween:Destroy() end)`).
 
@@ -197,7 +199,7 @@ queued, not dropped, so spamming them causes latency that grows over time.
 
 | Data | Rate | Channel |
 |---|---|---|
-| Player input (aim, movement intent) | 10-20 Hz, client → server | Blink `unreliable` |
+| Player input (aim, movement intent) | 10-20 Hz, client → server | Blink `unreliable`; send loop in `chnlk-input` |
 | Server-authoritative positions for custom entities | 10-20 Hz, delta-only | Blink `unreliable` |
 | Visual-only effects (hit sparks, footsteps) | on event, fire-and-forget | `unreliable` |
 | State that must arrive (inventory, currency, round state) | on change, never per-frame | reliable |
@@ -247,8 +249,8 @@ minute can still fail on mobile.
 
 ```lua
 -- client/QualityController.luau
-UserInputService = use "UserInputService"
-GuiService = use "GuiService"
+local UserInputService = use "UserInputService"
+local GuiService = use "GuiService"
 
 export type Tier = "Low" | "Medium" | "High"
 local tiers: { Tier } = { "Low", "Medium", "High" }
@@ -309,7 +311,8 @@ Other mobile rules:
   Studio's Device Emulator checks resolution and touch layout, not
   performance.
 - UI-side mobile rules (safe areas, touch controls, target sizes) live in
-  the `chnlk-ui-design` skill.
+  the `chnlk-ui-design` skill, and the touch controls themselves in
+  `chnlk-input`.
 
 ## How to respond
 

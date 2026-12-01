@@ -10,14 +10,15 @@ Blink compiles `.blink` IDL files into a server module and a client module retur
 ## Rules
 1. **Check the pinned version** (`Blink = "1Axen/blink@0.18.9"` in `chain.toml` `[Tools]`). This skill is v0 only. `1.0.0-pre.*` syntax is incompatible (`event x = {...}`, `@export`, `union`); for 1.x read https://github.com/1Axen/blink/tree/v1.0.0-pre.10/examples.
 2. **Copy existing `.blink` files** in the project; they are known to compile. Never write syntax from memory.
-3. **Compile after every edit**, fix errors, don't guess: `blink connection/Feature.blink` from project root (or `blink Feature` inside `connection/`; `--watch` recompiles).
+3. **Compile after every edit**, fix errors, don't guess: `blink connection/Feature.blink` from project root (or `blink Feature` inside `connection/`; `--watch` recompiles). Create the output folders first (`mkdir -p server/connection client/connection`): when one is missing, blink asks whether to create it, and without a terminal (an agent's shell) it fails instead.
 4. **Never hand-edit generated output.** Edit source, recompile, commit both.
 
 ## Layout
-One file per feature in `connection/`; output paths are relative to the `.blink` file:
+One file per feature in `connection/`, each with its own `RemoteScope`; output paths are relative to the `.blink` file:
 
 ```blink
 option Casing = Camel
+option RemoteScope = "BOAT"
 option ServerOutput = "../server/connection/Boat.luau"
 option ClientOutput = "../client/connection/Boat.luau"
 
@@ -41,7 +42,7 @@ Field keys are case-insensitive, trailing commas OK, comments are `--`.
 | `SyncValidation` | `true` | Detect yields in sync calls |
 | `WriteValidations` | `false` | Type-check on fire (dev only) |
 | `ManualReplication` | `false` | Exposes `StepReplication` |
-| `RemoteScope` | `""` | Prefix remote names (use in packages) |
+| `RemoteScope` | `""` (acts as `BLINK`) | Names the remotes and a load guard. **Give every `.blink` file in a place its own scope**: a second generated module with the same scope errors on load ("already running with the remote scope") |
 
 Method names by Casing — Pascal: `Fire FireAll FireList FireExcept On Iter Invoke Read Write StepReplication`; Camel: `fire fireAll fireList fireExcept on iter invoke read write`; Snake: `fire fire_all fire_list fire_except on iter invoke read write step_replication`. Event/field names keep declared case.
 
@@ -73,7 +74,7 @@ type Name = string(3..20)         -- also boolean, buffer, buffer(..950)
 type Pos = vector                 -- vector(0..1), vector<i16>, CFrame, CFrame<i16, f16>
 type MaybeName = string(3..20)?   -- ? after the whole type
 type Ids = f64[1..50]             -- arrays: T[], T[n], T[a..b], u8[][]
-map Names = { [f64]: string }     -- bound: { ... }[1..100]  ((1..100) fails)
+map Names = { [f64]: string }     -- can't be size-bounded: { ... }[1..100] is an array of maps, (1..100) fails; count entries on the server
 set Flags = { A, B, C }
 enum State = { Idle, Walk, Run }
 enum Click = "Type" { Left { Pos: vector }, Right { Pos: vector } }   -- tagged enum = union

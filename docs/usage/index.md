@@ -92,11 +92,15 @@ Install the ChainLink skills that ship with ChainLink. They teach Claude Code ge
 | `chnlk-blink` | Blink `.blink` networking definitions and the generated modules |
 | `chnlk-vide` | Vide UI views, sources and effects |
 | `chnlk-ui-design` | Layout, hierarchy, color, motion, mobile and accessibility rules for Roblox UI |
+| `chnlk-input` | Controls with razorinput: one InputController, bindings for every device, mobile controls, prompts, sending input as intent |
 | `chnlk-security` | Remote validation, rate limits, movement checks, responding to exploiters |
+| `chnlk-moderation` | Text filtering, `TextChatService`, `PolicyService`, player-made content, content ratings |
 | `chnlk-performance` | Streaming, part budgets, leaks, remote rates, mobile quality tiers |
 | `chnlk-testing` | Testing a ChainLink project: specs on disk, macros in tests, multi-client and bot tests |
-| `chnlk-monetization` | Game passes, developer products, safe `ProcessReceipt`, Premium |
+| `chnlk-data` | Player saves with razordata: a DataService, session locking, migrations, budgets, leaderboards, MemoryStore |
+| `chnlk-market` | Selling with razormarket: developer products, game passes, subscriptions, prices, Roblox Plus |
 | `chnlk-audio` | Sounds, SoundGroups, client vs server playback, the Audio API |
+| `chnlk-animation` | Animators and tracks, priorities, which side plays what, gameplay timing vs markers, procedural animation, animation IDs |
 
 They are written to work alongside the skills built into the Roblox Studio MCP (`rbx-unit-test`, `rbx-network-simulator`, `rbx-perf-profiling`, `rbx-scene-analysis`, `rbx-device-simulator-lua` and others) and point to them for what those cover.
 

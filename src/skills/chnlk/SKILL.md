@@ -103,7 +103,7 @@ Files named `*Service.luau` / `*Controller.luau` are wrapped as `local mod = {} 
 
 ```lua
 -- server/DataService.luau
-DataStoreService = use "DataStoreService"
+local DataStoreService = use "DataStoreService"
 
 function mod:playerAdded(player: Player)
     -- yielding is fine
@@ -115,7 +115,7 @@ end
 
 ## Macros
 
-Injected only when assigned from (`x = use ...`, `x.Texture = asset ...`), so always assign the result and put `use` lines at the top.
+Injected only when assigned from (`local x = use ...`, `x.Texture = asset ...`), so always assign the result and put `use` lines at the top. Assign `use` and `new` to locals: a bare global (`X = use "X"`) runs, but strict mode reports it as an unknown global, so `chainlink check` fails.
 
 | Call | Resolves to |
 |---|---|
@@ -146,9 +146,9 @@ The user's Studio is usually already open and synced by a running `chainlink ser
 
 ## Feature workflow
 
-1. Read `chain.toml` and neighbouring files; match their style (`local` vs bare globals, folder names).
+1. Read `chain.toml` and neighbouring files; match their style and folder names.
 2. `chainlink add ...`, then `chainlink install`.
-3. Server logic in `server/*Service.luau`, client logic in `client/*Controller.luau`, shared code/data in `shared/`.
+3. Server logic in `server/*Service.luau`, client logic in `client/*Controller.luau`, shared code/data in `shared/`. Load the topic skill first when one applies: `chnlk-data` (saves), `chnlk-input` (controls), `chnlk-market` (selling), `chnlk-moderation` (text players show each other), `chnlk-animation`, `chnlk-audio`, `chnlk-blink` (networking), `chnlk-vide` and `chnlk-ui-design` (UI).
 4. Clone prefabs from `ServerStorage` in Services; author `.rbxmx` in Studio, not by hand.
 5. New images/sounds go in `assets/` and are referenced with `asset`; ask before running `chainlink assets`.
 6. Run `chainlink check`, then check it in Studio (above).

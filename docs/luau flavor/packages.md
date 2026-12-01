@@ -8,8 +8,8 @@ All imports should be placed at the top of your script. The custom require uses 
 
 ```lua
 -- Correct import format
-RazorInput = use "razorinput"
-CharacterController = use "./CharacterController"
+local RazorInput = use "razorinput"
+local CharacterController = use "./CharacterController"
 ```
 
 ## Path Resolution

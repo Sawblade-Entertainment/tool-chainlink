@@ -105,8 +105,8 @@ ChainLink project:
 ```lua
 -- shared/combat/Damage.spec.luau: in-Studio runner (Jest-Lua style; follow the project's runner)
 -- synced, so macros work here; `.spec.luau` is not wrapped as a Service
-Damage = use "./Damage"
-JestGlobals = use "jestglobals"
+local Damage = use "./Damage"
+local JestGlobals = use "jestglobals"
 local describe, it, expect = JestGlobals.describe, JestGlobals.it, JestGlobals.expect
 
 describe("Damage.apply", function()
@@ -157,7 +157,7 @@ bots poke private internals or set health directly.
 
 ```lua
 -- server/CombatService.luau
-Net = use "./connection/Combat"
+local Net = use "./connection/Combat"
 
 -- one entry point for players and bots; the remote handler is thin glue
 function mod.requestAttack(attacker: Model, input: { aim: Vector3, t: number })
@@ -212,14 +212,16 @@ reproduce it.
   `playerRemoving`; nothing granted twice or lost.
 - **Rejoin**: leave and rejoin within a few seconds. Data loads the latest
   save (session locking works); no duplicated items.
-- **DataStore failure**: enable *Studio Access to API Services* only against a
+- **DataStore failure** (`chnlk-data` covers the cases): enable *Studio Access to API Services* only against a
   test place/universe or a key prefix, never live player data. Simulate
   failures by making the store wrapper error on a flag; the game must retry or
   refuse to save, never overwrite good data with defaults.
-- **Purchases**: Studio test purchases are free. Run the `chnlk-monetization`
-  cases: player leaves before the receipt, save fails, `ProcessReceipt` called
-  twice with the same `PurchaseId`.
+- **Purchases**: Studio test purchases are free. Run the `chnlk-market`
+  cases: player leaves before the receipt, save fails, the same `PurchaseId`
+  delivered twice (razormarket's `_processReceipt` runs a fake receipt).
 - **Character death/respawn** during every ability and UI state.
+- **Input**: type in chat and alt-tab with a key held; no action fires and
+  nothing stays held (`chnlk-input`).
 
 ## 7. Soak test for leaks
 

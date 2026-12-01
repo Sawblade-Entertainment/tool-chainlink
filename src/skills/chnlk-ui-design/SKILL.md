@@ -77,7 +77,7 @@ Companion to the `chnlk-vide` skill: `chnlk-vide` covers *how* to build; this co
 - **Settings**: group logically (Audio, Controls, Graphics, Accessibility); every control shows its current value.
 
 ## Cross-platform & accessibility
-- Detect input type via `UserInputService` (`TouchEnabled`, `GamepadEnabled`, `KeyboardEnabled`, `LastInputType`) and expose it as a source; views adapt (hide hover-only hints on touch, show button glyphs on gamepad).
+- Detect the input device and expose it as a source; views adapt (hide hover-only hints on touch, show button glyphs on gamepad). `UserInputService.PreferredInput` is the steadier choice for layout, the last input (razorinput's `device()`) for "press X" prompts; `TouchEnabled` alone doesn't mean a phone. Details and glyph helpers: `chnlk-input`.
 - **Mobile**: see the section below.
 - **Gamepad**: set `Selectable`, `NextSelectionUp/Down/Left/Right` or use `GuiService.SelectedObject` + auto-selection; provide a visible selection style (`SelectionImageObject` or custom accent stroke); B closes, A confirms.
 - **Keyboard**: Escape closes top-most modal; Enter confirms; Tab moves between inputs.
@@ -89,8 +89,9 @@ Phones are the default Roblox device; lay out for a landscape phone first, then 
 - **Safe areas** (`ScreenGui.ScreenInsets`): `CoreUISafeInsets` (default) keeps clear of notches, rounded corners, the home indicator *and* the Roblox top bar — use it for HUD and menus. `DeviceSafeInsets` avoids only the hardware cut-outs. `None` only for full-bleed backgrounds and overlays that hold nothing interactive. Align custom top-bar buttons with `GuiService.TopbarInset` instead of guessing a pixel offset.
 - **Default touch controls**: the thumbstick owns the bottom-left ~third of the screen and the jump button the bottom-right corner. Never put UI under either. Arc custom action buttons around the jump button (thumb reach), largest/most-used closest to it.
 - **Touch targets**: ≥ 48px for anything tappable, ≥ 56px for frequent/combat actions, ≥ 8px between neighbours. Enforce with `UISizeConstraint.MinSize` so scale-based sizing can't shrink them on small phones; pad the hit area invisibly when the icon is smaller.
-- **Custom action buttons**: build them as normal `ImageButton`s in a touch-only ScreenGui (`Activated`, with press scale feedback) and route them to the same handler as the keyboard/gamepad binding. `ContextActionService:BindAction(..., true, ...)` touch buttons are fine for prototypes but hard to style and place.
+- **Custom action buttons**: route each to the same action as its keyboard/gamepad binding. With razorinput, `RazorInput.Touch` builds the buttons, sticks and touchpads (`chnlk-input`), and this section decides where they go; without it, use normal `ImageButton`s in a touch-only ScreenGui (`Activated`, with press scale feedback). Don't use `ContextActionService:BindAction(..., true, ...)` touch buttons: they are hard to style and place, and `BindAction` is planned for deprecation.
 - **Swipes rotate the camera**: set `Active = true` on panels and scrolling lists so a drag on UI doesn't also turn the camera.
+- **Text players type for others** (names, signs, bios): the server filters it and takes one submission a minute (`chnlk-moderation`). Keep `RichText` off on labels that show it.
 - **No hover**: anything shown on hover needs a tap or long-press equivalent; never hide information behind hover only.
 - **Text**: don't scale body text below 14px or captions below 12px on phones; abbreviate labels or drop to icons instead.
 - **On-screen keyboard** covers the bottom half: put text inputs in the top half of the screen and keep the confirm button visible above the keyboard.

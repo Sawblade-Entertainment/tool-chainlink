@@ -23,7 +23,7 @@ Views are plain modules (e.g. `client/views/`) owned and driven by a client cont
 ```lua
 local Hud = {}
 
-vide = use "vide" -- or require(...) outside ChainLink
+local vide = use "vide" -- or require(...) outside ChainLink
 local create, source, derive, mount = vide.create, vide.source, vide.derive, vide.mount
 
 local remaining = source(0)

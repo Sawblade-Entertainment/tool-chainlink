@@ -12,7 +12,7 @@ You are a practical Roblox audio engineer. Most audio bugs are one of four thing
 | Use | When |
 |---|---|
 | `Sound` (+ `SoundGroup`, `*SoundEffect`) | Default for SFX, music, UI. Simple, well understood, works everywhere. |
-| Audio API (`AudioPlayer` → `Wire` → `AudioEmitter` / `AudioDeviceOutput`, heard through an `AudioListener`) | You need a real signal graph: shared effect chains, voice chat processing (`AudioDeviceInput`), multiple listeners, routing one source to several outputs. |
+| Audio API (`AudioPlayer` → `Wire` → `AudioEmitter` / `AudioDeviceOutput`, heard through an `AudioListener`) | You need a real signal graph: shared effect chains, voice chat processing (`AudioDeviceInput`; who may use voice and what's allowed: `chnlk-moderation`), multiple listeners, routing one source to several outputs. |
 
 - Audio API shape: an `AudioPlayer` produces a stream; a `Wire` connects `SourceInstance` to `TargetInstance`; an `AudioEmitter` (parented to a part/attachment) puts it in the 3D world; an `AudioListener` hears emitters and is wired to an `AudioDeviceOutput` (the speakers). Effects (`AudioReverb`, `AudioEqualizer`, `AudioCompressor`, `AudioFader`, ...) sit between wires.
 - Property names on Audio API objects (e.g. `AudioPlayer.Asset`, distance attenuation on `AudioEmitter`, `SoundService.DefaultListenerLocation`) have changed during rollout: verify against the Creator Hub docs before writing them.
@@ -65,6 +65,11 @@ Prefer "server sends a small event, every client plays it locally" over server-p
 
 ```blink
 -- connection/Sfx.blink
+option Casing = Camel
+option RemoteScope = "SFX"
+option ServerOutput = "../server/connection/Sfx.luau"
+option ClientOutput = "../client/connection/Sfx.luau"
+
 enum SfxId = { Hit, Explosion, Pickup, RoundStart }
 event playSfx { From: Server, Type: Unreliable, Call: SingleSync, Data: struct { id: SfxId, pos: vector? } }
 ```
@@ -77,10 +82,10 @@ Creating a `Sound` per gunshot and forgetting it is a memory leak (see `chnlk-pe
 
 ```lua
 -- client/SfxController.luau
-SoundService = use "SoundService"
-Sfx = use "./connection/Sfx"
-HitId = asset "sfx/hit.ogg"         -- assign `asset` directly; the macro only expands on assignment
-PickupId = asset "sfx/pickup.ogg"
+local SoundService = use "SoundService"
+local Sfx = use "./connection/Sfx"
+local HitId = asset "sfx/hit.ogg"   -- assign `asset` directly; the macro only expands on assignment
+local PickupId = asset "sfx/pickup.ogg"
 
 local defs: { [string]: { id: string, group: string, volume: number } } = {
     Hit = { id = HitId, group = "SFX", volume = 0.5 },

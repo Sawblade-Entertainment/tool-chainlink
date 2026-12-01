@@ -455,7 +455,7 @@ var retiredSkills = map[string]retiredSkill{
 	"blink":               {"chnlk-blink", []string{"836ade07ee4f7bbef742c16c537e4e5ddab0ad203bf7345da471b79494eabf7b"}},
 	"vide":                {"chnlk-vide", []string{"b993e11cf5bd96dfbb2811d3c1337d70bdb458f1bf11c2a916228b45d1b8fe01"}},
 	"roblox-audio":        {"chnlk-audio", []string{"3791be3af6a3679d387be7ccbf474e16425a3a875836b9261d393978f1031987"}},
-	"roblox-monetization": {"chnlk-monetization", []string{"d30bae0818cc69779cfa516231e1fcc88a3ffaee08792f7dad4c1e4e0176cab5"}},
+	"roblox-monetization": {"chnlk-market", []string{"d30bae0818cc69779cfa516231e1fcc88a3ffaee08792f7dad4c1e4e0176cab5"}},
 	"roblox-performance":  {"chnlk-performance", []string{"186b17f97aa7f0965f9dabe5f363f5a8a03d78c7ddca302d2b6850ca508b5dfa"}},
 	"roblox-security":     {"chnlk-security", []string{"71216aad47e0c9ac266f51e487a3be89bdf1278375d61b1f9ccc22cee578e8e8"}},
 	"roblox-testing":      {"chnlk-testing", []string{"cbb5555b8a80325e303c002a6d151cf6af417f1c5e6c279e07a43f44c4b19cc0"}},
