@@ -70,6 +70,7 @@ Defaults; override with `roots` (and `port`) in `chainlink.json`. Keep whatever 
 | `client/` | `StarterPlayer.StarterPlayerScripts` (client bootstrapper) |
 | `server/` | `ServerScriptService` (server bootstrapper) |
 | `shared/` | `ReplicatedStorage.shared` |
+| `first/` | `ReplicatedFirst` (no bootstrapper: `*.client.luau` runs first on join, e.g. loading screens) |
 | `prefab/` | `ServerStorage` |
 | `src/` | `ReplicatedStorage.packages.<Package.Name>` when `src/init.luau` exists |
 | `assets.lock.json` | `ReplicatedStorage.assets` (path → `rbxassetid://` map) |

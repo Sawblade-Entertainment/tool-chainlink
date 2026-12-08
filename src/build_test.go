@@ -568,7 +568,13 @@ func TestSyncDirRoots(t *testing.T) {
 	buildWriteFile(t, root, "shared/lib/Deep.lua", "return 2")
 	buildWriteFile(t, root, "server/Main.server.luau", "print('s')")
 	buildWriteFile(t, root, "client/Ui.luau", "return 3")
+	buildWriteFile(t, root, "first/Loading.client.luau", "print('l')")
 	b.populatePlace()
+
+	// first/ is not bootstrapped: its scripts sit directly in ReplicatedFirst.
+	if l := buildFind(t, b.top, "ReplicatedFirst", "Loading"); l.Class != "LocalScript" || l.FilePath != "first/Loading.client.luau" {
+		t.Errorf("Loading = %+v", l)
+	}
 
 	if u := buildFind(t, b.top, "ReplicatedStorage", "shared", "Util"); u.Class != "ModuleScript" || !strings.HasSuffix(buildSource(t, u), "return 1") {
 		t.Errorf("Util = %+v", u)

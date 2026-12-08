@@ -153,6 +153,7 @@ func defaultConfig() ProjectConfig {
 			{Dir: "client", Target: "StarterPlayer.StarterPlayerScripts"},
 			{Dir: "server", Target: "ServerScriptService"},
 			{Dir: "shared", Target: "ReplicatedStorage.shared"},
+			{Dir: "first", Target: "ReplicatedFirst"},
 			{Dir: "prefab", Target: "ServerStorage"},
 		},
 	}
