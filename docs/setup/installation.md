@@ -15,6 +15,8 @@ ChainLink can be installed either from pre-built releases or by building from so
 
 This will install the binary to `~/.chainlink/bin/chainlink` and attempt to update your system `PATH`.
 
+On Windows you can double-click `chainlink-windows-amd64.exe` (or the arm64 one). If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**. It installs to `%USERPROFILE%\.chainlink\bin\chainlink.exe`, adds that folder to your user `PATH`, and keeps its window open until you press Enter. Open a new terminal afterwards to use `chainlink`.
+
 ## From Source
 
 If you have Go installed on your system, you can build ChainLink directly from the repository:
@@ -36,7 +38,7 @@ Once you have the `chainlink` binary, you can use the built-in `self-install` co
 This command will:
 1. Create a directory at `~/.chainlink/bin`.
 2. Copy the current binary to that directory.
-3. Attempt to add `~/.chainlink/bin` to your shell configuration file (e.g., `.zshrc` or `.bashrc`).
+3. Add `~/.chainlink/bin` to your `PATH`: in your shell configuration file (e.g., `.zshrc` or `.bashrc`) on macOS and Linux, and in your user `PATH` on Windows.
 4. Install the ChainLink plugin into Roblox Studio's plugins folder.
 
 After running this, restart your terminal or run `source ~/.zshrc` (or the equivalent for your shell) to start using `chainlink` from anywhere.

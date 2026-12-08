@@ -84,12 +84,17 @@ func hintf(format string, args ...any) {
 
 // fail prints a red "error:" line to stderr and exits with status 1.
 func fail(context string, err error) {
+	printFailure(context, err)
+	os.Exit(1)
+}
+
+// printFailure prints what fail prints, without exiting.
+func printFailure(context string, err error) {
 	msg := err.Error()
 	if context != "" {
 		msg = context + ": " + msg
 	}
 	fmt.Fprintf(os.Stderr, "%s %s\n", paint(colorStderr, "error:", sgrBold, sgrRed), msg)
-	os.Exit(1)
 }
 
 // usageFail prints the correct usage for a command and exits with status 2.

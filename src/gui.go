@@ -58,7 +58,7 @@ type guiSetup struct {
 	BinDir          string `json:"binDir"`
 	BinInstalled    bool   `json:"binInstalled"`
 	OnPath          bool   `json:"onPath"`
-	PathPending     bool   `json:"pathPending"` // in the rc file, not in this shell yet
+	PathPending     bool   `json:"pathPending"` // in the rc file (or Windows user PATH), not in this shell yet
 	PluginPath      string `json:"pluginPath"`
 	PluginInstalled bool   `json:"pluginInstalled"`
 	CloudKey        bool   `json:"cloudKey"`
@@ -288,7 +288,9 @@ func (g *guiServer) setup() guiSetup {
 	s := guiSetup{BinDir: filepath.Join(g.home, ".chainlink", "bin")}
 	s.BinInstalled = fileExists(filepath.Join(s.BinDir, chainlinkBinaryName(g.goos)))
 	s.OnPath = pathListContains(os.Getenv("PATH"), s.BinDir)
-	if !s.OnPath {
+	if !s.OnPath && g.goos == "windows" {
+		s.PathPending = userPathHas(s.BinDir)
+	} else if !s.OnPath {
 		if rc, err := shellConfigFor(g.goos, os.Getenv("SHELL"), g.home); err == nil && rc != "" {
 			if data, err := os.ReadFile(rc); err == nil && mentionsDir(string(data), s.BinDir) {
 				s.PathPending = true

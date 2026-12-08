@@ -93,8 +93,14 @@ func main() {
 	switch mode {
 	case invokeGlobalInstall:
 		// A release binary being run for the first time: default to global installation.
-		if err := handleGlobal(); err != nil {
-			fail("installing globally", err)
+		err := handleGlobal()
+		if err != nil {
+			printFailure("installing globally", err)
+		}
+		// Double-clicked on Windows, the window would close before it could be read.
+		keepConsoleOpen()
+		if err != nil {
+			os.Exit(1)
 		}
 		return
 	case invokeToolProxy:

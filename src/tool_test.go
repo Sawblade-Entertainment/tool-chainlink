@@ -1392,3 +1392,38 @@ func BenchmarkExtractTarGz(b *testing.B) {
 		}
 	}
 }
+
+func TestWindowsPathContains(t *testing.T) {
+	env := map[string]string{"USERPROFILE": `C:\Users\Ann`}
+	getenv := func(k string) string { return env[k] }
+	dir := `C:\Users\Ann\.chainlink\bin`
+	for _, tt := range []struct {
+		list string
+		want bool
+	}{
+		{``, false},
+		{`C:\Windows;C:\Users\Ann\.chainlink\bin`, true},
+		{`c:\users\ann\.CHAINLINK\bin\;C:\Windows`, true},
+		{`"C:\Users\Ann\.chainlink\bin"`, true},
+		{`%USERPROFILE%\.chainlink\bin`, true},
+		{`C:/Users/Ann/.chainlink/bin`, true},
+		{`C:\Users\Ann\.chainlink\bin-old;C:\Users\Ann\.chainlink\bin\tools`, false},
+		{`%NOPE%\.chainlink\bin`, false},
+	} {
+		if got := windowsPathContains(tt.list, dir, getenv); got != tt.want {
+			t.Errorf("windowsPathContains(%q) = %v, want %v", tt.list, got, tt.want)
+		}
+	}
+}
+
+func TestAppendWindowsPath(t *testing.T) {
+	for _, tt := range []struct{ list, want string }{
+		{``, `D`},
+		{`A;B`, `A;B;D`},
+		{`A;B;`, `A;B;D`},
+	} {
+		if got := appendWindowsPath(tt.list, "D"); got != tt.want {
+			t.Errorf("appendWindowsPath(%q) = %q, want %q", tt.list, got, tt.want)
+		}
+	}
+}
