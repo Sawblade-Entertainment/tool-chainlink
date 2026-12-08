@@ -246,6 +246,50 @@ save the place with test bots in it. For breakpoints and stepping, the
 Studio MCP's `rbx-debug` skill applies; set them at Studio line numbers
 (see the `chnlk` skill's line-number rule).
 
+### Looking at the world during play
+
+In edit mode no camera scripts run, so `screen_capture` with
+`camera_position` and `look_at_position` shows what you ask for: check
+anything that exists before play (the map, placed models) there. In play
+mode the game owns the camera. Roblox's camera module, and any controller
+that sets `CameraType` or `CFrame` every frame (most custom cameras do),
+overwrite the view: `screen_capture` ignores `camera_position`, and setting
+`CameraType = Scriptable` lasts one frame. Don't change the game's camera
+code for a check. Instead bind a render step that runs after all of it, and
+hide the HUD if it covers what you're checking. Run this in the `Client`
+context, capture with no camera arguments, then undo it:
+
+```lua
+local RunService = game:GetService("RunService")
+local cam = workspace.CurrentCamera
+local view = CFrame.lookAt(Vector3.new(0, 60, 60), Vector3.new(0, 0, 0))
+RunService:UnbindFromRenderStep("CheckCamera")
+RunService:BindToRenderStep("CheckCamera", Enum.RenderPriority.Last.Value + 1000, function()
+	cam.CFrame = view
+	cam.Focus = view
+end)
+for _, gui in game.Players.LocalPlayer.PlayerGui:GetChildren() do
+	if gui:IsA("LayerCollector") and gui.Enabled then
+		gui.Enabled = false
+		gui:SetAttribute("CheckHidden", true)
+	end
+end
+task.wait(0.1) -- let a frame draw before capturing
+```
+
+```lua
+game:GetService("RunService"):UnbindFromRenderStep("CheckCamera")
+for _, gui in game.Players.LocalPlayer.PlayerGui:GetChildren() do
+	if gui:GetAttribute("CheckHidden") then
+		gui.Enabled = true
+		gui:SetAttribute("CheckHidden", nil)
+	end
+end
+```
+
+To move the view, bind it again with a new `view`. The game's camera picks
+up again on the next frame after the unbind.
+
 ## 9. Before `chainlink publish-place`
 
 1. Unit tests pass; lint passes.
