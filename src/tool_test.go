@@ -727,9 +727,7 @@ func TestInstallToolFresh(t *testing.T) {
 	if installExists(filepath.Join(dir, installHostAsset("selene", ".tar.gz"))) {
 		t.Error("archive left in install dir")
 	}
-	if got, err := os.Readlink(filepath.Join(home, ".chainlink", "bin", "selene")); err != nil || got != exe {
-		t.Errorf("symlink = %q, %v; want %q", got, err, exe)
-	}
+	assertToolLink(t, home, "selene", exe)
 	if n := g.downloads.Load(); n != 1 {
 		t.Errorf("downloads = %d, want 1 (checksum asset must not be fetched)", n)
 	}
@@ -874,9 +872,7 @@ func TestInstallToolAliasUsesRepoDir(t *testing.T) {
 	if installExists(filepath.Join(home, ".chainlink", "tools", "lint")) {
 		t.Error("tool dir created under the alias")
 	}
-	if got, _ := os.Readlink(filepath.Join(home, ".chainlink", "bin", "lint")); got != exe {
-		t.Errorf("bin/lint -> %q, want %q", got, exe)
-	}
+	assertToolLink(t, home, "lint", exe)
 
 	// The proxy's lookup (repo name) now finds it without another download.
 	before := g.requests.Load()
@@ -1529,4 +1525,24 @@ func TestEnsureToolLinkWindowsFallbacks(t *testing.T) {
 			t.Error("self link accepted")
 		}
 	})
+}
+
+// assertToolLink checks that ~/.chainlink/bin/<tool> (<tool>.exe on Windows)
+// runs exe: a symlink to it, or on Windows a hard link or copy of it.
+func assertToolLink(t *testing.T, home, tool, exe string) {
+	t.Helper()
+	link := filepath.Join(home, ".chainlink", "bin", toolLinkName(runtime.GOOS, tool))
+	if got, err := os.Readlink(link); err == nil {
+		if got != exe {
+			t.Errorf("%s -> %q, want %q", link, got, exe)
+		}
+		return
+	}
+	if runtime.GOOS != "windows" {
+		t.Errorf("%s is not a symlink", link)
+		return
+	}
+	if got, err := os.ReadFile(link); err != nil || string(got) != installReadFile(t, exe) {
+		t.Errorf("%s does not run %s: %v", link, exe, err)
+	}
 }
