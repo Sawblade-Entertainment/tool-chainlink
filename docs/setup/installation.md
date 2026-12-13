@@ -55,3 +55,13 @@ chainlink update
 This downloads the latest release for your platform into `~/.chainlink/bin`, refreshes the Studio plugin, and downloads the Lune release that ChainLink release was built with (already up to date, it still downloads Lune if it's missing). Use `chainlink update --check` to only see whether an update is available, and `chainlink version` to see what you're running.
 
 The check is skipped in CI, when output isn't a terminal, and for builds made from source. Set `CHAINLINK_NO_UPDATE_CHECK=1` to turn it off.
+
+### Windows: updating from v0.2.11 or older
+
+On Windows, `chainlink update` in v0.2.3 through v0.2.11 rejects every release with `downloaded chainlink-windows-….exe is not an executable`. Updating from those versions can't work, so reinstall once by hand: download `chainlink-windows-amd64.exe` (or `chainlink-windows-arm64.exe`) from the [latest release](https://github.com/Sawblade-Entertainment/tool-chainlink/releases/latest) and double-click it. It replaces `%USERPROFILE%\.chainlink\bin\chainlink.exe` and refreshes the Studio plugin and your `PATH`. Or, in PowerShell (use `arm64` in both names on an ARM PC):
+
+```powershell
+irm https://github.com/Sawblade-Entertainment/tool-chainlink/releases/latest/download/chainlink-windows-amd64.exe -OutFile "$env:TEMP\chainlink-windows-amd64.exe"; & "$env:TEMP\chainlink-windows-amd64.exe"
+```
+
+From v0.2.12 on, `chainlink update` works on Windows. The first v0.2.12 build still had the old check, so if you installed v0.2.12 before December 13, 2026, reinstall the same way once.
