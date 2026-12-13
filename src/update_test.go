@@ -390,3 +390,36 @@ func TestStaleSkillsCommands(t *testing.T) {
 		t.Fatalf("retired name: %v", got)
 	}
 }
+
+func TestIsReleaseExecutable(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, data []byte) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, data, 0644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	pe := write("chainlink.exe", []byte("MZ\x90\x00rest"))
+	elf := write("chainlink", []byte{0x7f, 'E', 'L', 'F', 0})
+	html := write("page", []byte("<!DOCTYPE html>"))
+	short := write("short", []byte("M"))
+
+	tests := []struct {
+		path, goos string
+		want       bool
+	}{
+		{pe, "windows", true},
+		{elf, "windows", false},
+		{html, "windows", false},
+		{short, "windows", false},
+		{elf, "linux", true},
+		{pe, "linux", false},
+		{html, "darwin", false},
+	}
+	for _, tt := range tests {
+		if got := isReleaseExecutable(tt.path, tt.goos); got != tt.want {
+			t.Errorf("isReleaseExecutable(%s, %s) = %v, want %v", filepath.Base(tt.path), tt.goos, got, tt.want)
+		}
+	}
+}

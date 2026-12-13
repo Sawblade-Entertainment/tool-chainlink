@@ -301,7 +301,7 @@ func handleUpdate(args []string) error {
 	if err := downloadFile(asset.BrowserDownloadURL, downloaded); err != nil {
 		return fmt.Errorf("failed to download %s: %w", assetName, err)
 	}
-	if !hasBinaryMagic(downloaded) {
+	if !isReleaseExecutable(downloaded, runtime.GOOS) {
 		return fmt.Errorf("downloaded %s is not an executable", assetName)
 	}
 
@@ -330,6 +330,24 @@ func handleUpdate(args []string) error {
 		hintf("Run `%s` to update the installed ChainLink skills to %s (this replaces local edits to them).", cmd, latest)
 	}
 	return nil
+}
+
+// isReleaseExecutable reports whether a downloaded release asset is a program
+// for goos: a PE file (MZ header) on Windows, ELF or Mach-O elsewhere.
+func isReleaseExecutable(path, goos string) bool {
+	if goos != "windows" {
+		return hasBinaryMagic(path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var head [2]byte
+	if _, err := io.ReadFull(f, head[:]); err != nil {
+		return false
+	}
+	return head[0] == 'M' && head[1] == 'Z'
 }
 
 // staleSkillsCommands returns the `chainlink skills` commands that refresh
