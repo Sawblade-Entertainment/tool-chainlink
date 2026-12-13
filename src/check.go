@@ -366,12 +366,12 @@ func checkSettings(root string) []byte {
 }
 
 // projectGlobals returns the project's declarations of the ChainLink globals,
-// or the ones `chainlink init` would write.
+// or ChainLink's built-in ones.
 func projectGlobals(root string) ([]byte, error) {
 	if data, err := os.ReadFile(filepath.Join(root, ".vscode", "globals.d.luau")); err == nil {
 		return data, nil
 	}
-	return initTemplate.ReadFile(initTemplateRoot + "/.vscode/globals.d.luau")
+	return globalsDecl, nil
 }
 
 // robloxTypeDefinitions returns the cached Roblox API types, downloading them

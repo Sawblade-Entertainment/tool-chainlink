@@ -11,7 +11,7 @@ Tool/package manager, Studio sync server, Open Cloud uploader and Luau flavor (b
 
 | Command | Purpose |
 |---|---|
-| `chainlink init` | `git init` if needed; scaffold `chain.toml`, `client/`, `server/`, `shared/`, `prefab/`, `assets/`, `.vscode/` |
+| `chainlink init` | `git init` if needed; create `chain.toml` and empty `client/` and `server/` |
 | `chainlink install [-y]` | Install everything in `chain.toml`; asks before new downloads, `-y` skips (required without a terminal) |
 | `chainlink add owner/repo@tag --tool` | Add a tool |
 | `chainlink add scope/name@version --package` | Add a package |
@@ -71,6 +71,7 @@ Defaults; override with `roots` (and `port`) in `chainlink.json`. Keep whatever 
 | `server/` | `ServerScriptService` (server bootstrapper) |
 | `shared/` | `ReplicatedStorage.shared` |
 | `first/` | `ReplicatedFirst` (no bootstrapper: `*.client.luau` runs first on join, e.g. loading screens) |
+| `scene/` | `Workspace` (models placed in the world; ChainLink leaves Camera, Terrain and anything it didn't sync alone) |
 | `prefab/` | `ServerStorage` |
 | `src/` | `ReplicatedStorage.packages.<Package.Name>` when `src/init.luau` exists |
 | `assets.lock.json` | `ReplicatedStorage.assets` (path → `rbxassetid://` map) |
@@ -128,7 +129,7 @@ Injected only when assigned from (`local x = use ...`, `x.Texture = asset ...`),
 | `new "Part"` | `Instance.new("Part")` |
 | `asset "ui/icon.png"` | `"rbxassetid://<id>"` from `ReplicatedStorage.assets`; errors if not uploaded yet |
 
-Package names must be lowercase, otherwise `use` treats them as services. LSP globals (`mod`, `use`, `new`, `module`, `asset`) are declared in `.vscode/globals.d.luau`; keep that file.
+Package names must be lowercase, otherwise `use` treats them as services. `chainlink check` declares the LSP globals (`mod`, `use`, `new`, `module`, `asset`) itself; a project can override them in `.vscode/globals.d.luau`, so keep that file if it has one.
 
 ## Assets
 

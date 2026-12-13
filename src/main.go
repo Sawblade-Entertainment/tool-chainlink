@@ -4,7 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
-	"embed"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -42,13 +42,12 @@ type ChainLinkConfig struct {
 	Packages map[string]string `toml:"Packages"`
 }
 
-// initTemplate holds the files `chainlink init` creates, laid out as they
-// appear in the new project. "all:" keeps the dot-directory .vscode.
+// globalsDecl declares the ChainLink globals (mod, use, new, module, asset)
+// for luau-lsp. `chainlink check` uses it when the project has no
+// .vscode/globals.d.luau of its own.
 //
-//go:embed all:templates/init
-var initTemplate embed.FS
-
-const initTemplateRoot = "templates/init"
+//go:embed templates/globals.d.luau
+var globalsDecl []byte
 
 // registryClient is shared by registry config fetches, the GitHub device flow
 // and publish uploads so none of them can hang forever on a stalled connection.
@@ -246,7 +245,7 @@ func sourcemapOutput(args []string) string {
 
 // usageCommands is the command list shown by "chainlink help".
 var usageCommands = [][2]string{
-	{"init", "Create chain.toml and a starter project (client/, server/, shared/, prefab/, assets/)"},
+	{"init", "Create chain.toml and empty client/ and server/ folders"},
 	{"install [-y]", "Install the tools and packages in chain.toml (-y: don't ask)"},
 	{"add <spec> [--tool|--package]", "Add a tool (owner/repo@tag) or package (scope/name@version)"},
 	{"remove <name>", "Remove a tool or package from chain.toml"},
@@ -287,19 +286,17 @@ func createPlaceholderFile(path string, content string) error {
 	return os.WriteFile(path, []byte(content), 0644)
 }
 
-// writeInitTemplate copies the embedded init template into dir.
+// initDirs are the empty folders `chainlink init` creates.
+var initDirs = []string{"client", "server"}
+
+// writeInitTemplate creates the empty init folders in dir.
 func writeInitTemplate(dir string) error {
-	return fs.WalkDir(initTemplate, initTemplateRoot, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	for _, d := range initDirs {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0755); err != nil {
 			return err
 		}
-		data, err := initTemplate.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		rel := strings.TrimPrefix(p, initTemplateRoot+"/")
-		return createPlaceholderFile(filepath.Join(dir, filepath.FromSlash(rel)), string(data))
-	})
+	}
+	return nil
 }
 
 func handleInit() error {

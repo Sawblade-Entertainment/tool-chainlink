@@ -154,6 +154,7 @@ func defaultConfig() ProjectConfig {
 			{Dir: "server", Target: "ServerScriptService"},
 			{Dir: "shared", Target: "ReplicatedStorage.shared"},
 			{Dir: "first", Target: "ReplicatedFirst"},
+			{Dir: "scene", Target: "Workspace"},
 			{Dir: "prefab", Target: "ServerStorage"},
 		},
 	}

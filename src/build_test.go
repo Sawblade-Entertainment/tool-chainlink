@@ -569,7 +569,13 @@ func TestSyncDirRoots(t *testing.T) {
 	buildWriteFile(t, root, "server/Main.server.luau", "print('s')")
 	buildWriteFile(t, root, "client/Ui.luau", "return 3")
 	buildWriteFile(t, root, "first/Loading.client.luau", "print('l')")
+	buildWriteFile(t, root, "scene/Spin.server.luau", "print('w')")
 	b.populatePlace()
+
+	// scene/ syncs straight into Workspace.
+	if w := buildFind(t, b.top, "Workspace", "Spin"); w.Class != "Script" || w.FilePath != "scene/Spin.server.luau" {
+		t.Errorf("Spin = %+v", w)
+	}
 
 	// first/ is not bootstrapped: its scripts sit directly in ReplicatedFirst.
 	if l := buildFind(t, b.top, "ReplicatedFirst", "Loading"); l.Class != "LocalScript" || l.FilePath != "first/Loading.client.luau" {
@@ -995,8 +1001,7 @@ func TestHandleBuildModelWithoutSrc(t *testing.T) {
 	}
 }
 
-// The init template must build: the office prefab decodes with its logos,
-// sign and spawn, and the starter service gets the use and asset macros.
+// The init template must build cleanly into an empty place.
 func TestInitTemplateBuilds(t *testing.T) {
 	buildHermeticHome(t)
 	root := t.TempDir()
@@ -1007,52 +1012,6 @@ func TestInitTemplateBuilds(t *testing.T) {
 	b.populatePlace()
 	if b.readErrs != 0 {
 		t.Fatalf("readErrs = %d", b.readErrs)
-	}
-
-	office := buildFind(t, b.top, "ServerStorage", "Office")
-	if office.Class != "Model" {
-		t.Errorf("Office class = %s", office.Class)
-	}
-	if ref, _ := office.prop("PrimaryPart").(Ref); ref.Target == nil || ref.Target.Name != "Ground" {
-		t.Errorf("PrimaryPart = %v", office.prop("PrimaryPart"))
-	}
-	spawn := buildFind(t, office.Children, "Plaza", "SpawnLocation")
-	if spawn.Class != "SpawnLocation" || buildFind(t, spawn.Children, "Logo").prop("Face") != Enum(1) {
-		t.Errorf("spawn = %s with logo face %v, want a SpawnLocation with a Top logo", spawn.Class, buildFind(t, spawn.Children, "Logo").prop("Face"))
-	}
-	sign := buildFind(t, office.Children, "Signage", "Canopy", "Sign", "Text")
-	if text, _ := sign.prop("Text").(String); text != "SAWBLADE ENTERTAINMENT" {
-		t.Errorf("canopy sign = %q", text)
-	}
-	logos, parts := 0, 0
-	walk(office, func(inst *Instance) {
-		switch inst.Class {
-		case "Decal":
-			if inst.Name == "Logo" {
-				logos++
-			}
-		case "Part", "SpawnLocation":
-			parts++
-			if inst.prop("Anchored") != Bool(true) {
-				t.Errorf("%s is not anchored", inst.Name)
-			}
-		}
-	})
-	if logos != 4 {
-		t.Errorf("found %d Logo decals, want 4 (spawn, roof, lobby, desk)", logos)
-	}
-	if parts < 100 {
-		t.Errorf("office has only %d parts", parts)
-	}
-
-	src := buildSource(t, buildFind(t, b.top, "ServerScriptService", "init", "ExampleService"))
-	if !strings.Contains(src, luauOneLine(useGlobal)) || !strings.Contains(src, luauOneLine(assetGlobal)) {
-		t.Error("ExampleService is missing the use or asset macro")
-	}
-
-	found, err := scanAssets(filepath.Join(root, assetsDir))
-	if err != nil || len(found) != 1 || found[0].Rel != "spawn.png" || found[0].Kind.Type != "Image" {
-		t.Errorf("template assets = %+v, %v", found, err)
 	}
 }
 

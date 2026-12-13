@@ -1256,25 +1256,16 @@ func TestHandleInitWritesTemplate(t *testing.T) {
 	if err := handleInit(); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{
-		"client/ExampleController.luau": "function mod:init()",
-		"server/ExampleService.luau":    `asset "spawn.png"`,
-		"prefab/Office.rbxmx":           `<Item class="SpawnLocation"`,
-		"shared/ExampleData.json":       `"hello": "world"`,
-		".vscode/settings.json":         `"luau-lsp.sourcemap.rojoPath": "chainlink"`,
-		".vscode/globals.d.luau":        "declare asset: (path: string) -> string",
-	}
-	for rel, snippet := range want {
-		if got := cliReadFile(t, filepath.Join(dir, filepath.FromSlash(rel))); !strings.Contains(got, snippet) {
-			t.Errorf("%s = %q, want it to contain %q", rel, got, snippet)
+	// Only empty client/ and server/ folders: no starter project or editor settings.
+	for _, d := range []string{"client", "server"} {
+		if entries, err := os.ReadDir(filepath.Join(dir, d)); err != nil || len(entries) != 0 {
+			t.Errorf("%s/ = %v, %v; want an empty folder", d, entries, err)
 		}
 	}
-	if png := cliReadFile(t, filepath.Join(dir, "assets", "spawn.png")); !strings.HasPrefix(png, "\x89PNG\r\n\x1a\n") {
-		t.Errorf("assets/spawn.png is not an intact PNG (%d bytes)", len(png))
-	}
-	var settings map[string]any
-	if err := json.Unmarshal([]byte(cliReadFile(t, filepath.Join(dir, ".vscode", "settings.json"))), &settings); err != nil {
-		t.Errorf(".vscode/settings.json is not valid JSON: %v", err)
+	for _, d := range []string{"shared", "prefab", "assets", ".vscode"} {
+		if _, err := os.Stat(filepath.Join(dir, d)); !os.IsNotExist(err) {
+			t.Errorf("%s/ was created", d)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "chain.toml")); err != nil {
 		t.Errorf("chain.toml not created: %v", err)

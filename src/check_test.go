@@ -343,3 +343,11 @@ func TestCheckSettings(t *testing.T) {
 		t.Errorf("unparsable settings should be ignored: %s", got)
 	}
 }
+
+// A project without .vscode/globals.d.luau is checked with the built-in globals.
+func TestProjectGlobalsFallback(t *testing.T) {
+	data, err := projectGlobals(t.TempDir())
+	if err != nil || !strings.Contains(string(data), "declare asset: (path: string) -> string") {
+		t.Errorf("projectGlobals = %q, %v", data, err)
+	}
+}

@@ -20,7 +20,7 @@ ChainLink uses a `chain.toml` file in your project root to track dependencies.
 
 ```bash
 # Initialize a new ChainLink project
-# Creates chain.toml and a basic project structure (client/, server/, shared/, prefab/, assets/)
+# Creates chain.toml and empty client/ and server/ folders
 chainlink init
 
 # Install all tools and packages defined in chain.toml

@@ -9,17 +9,20 @@ To start a new project with ChainLink:
 ```bash
 chainlink init
 ```
-This creates a `chain.toml` file and sets up a basic project structure:
+This creates a `chain.toml` file and two empty folders:
 - `client/`: Client-side scripts.
 - `server/`: Server-side scripts.
-- `shared/`: Shared modules.
-- `prefab/`: Models (`.rbxm`/`.rbxmx`) synced to `ServerStorage`. Starts with `Office.rbxmx`, a Sawblade Entertainment office in dark glass, charcoal and wood: a three-floor building with a lobby, reception and lounge, stairs, office floors with desks and a glass meeting room, a branded entrance canopy and roof logo, and a front plaza with lamps, trees and the spawn.
-- `assets/`: Images, audio, models, animations and videos for `chainlink assets` to upload. Starts with `spawn.png`, the ChainLink logo.
+
+Create any of these other folders when you need them:
+- `shared/`: Shared modules, synced to `ReplicatedStorage.shared`.
+- `prefab/`: Models (`.rbxm`/`.rbxmx`) synced to `ServerStorage`.
+- `assets/`: Images, audio, models, animations and videos for `chainlink assets` to upload.
 
 `serve` also syncs a `first/` folder, if you create one, straight into `ReplicatedFirst` with no bootstrapper. Put loading screens there: a `*.client.luau` in `first/` runs as soon as the player joins, before the rest of the game has replicated.
 
-The starter `server/ExampleService.luau` puts a copy of the Office in `Workspace`. After `chainlink assets` has uploaded `spawn.png`, it shows the logo on every Decal named `Logo` in the office with `asset "spawn.png"`; until then the spawn keeps Roblox's default decal and the other logo panels stay plain black.
-It also initializes a Git repository if one doesn't already exist.
+A `scene/` folder, if you create one, syncs straight into `Workspace`. Put models (`.rbxm`/`.rbxmx`) there that should sit in the world from the start, rather than in `prefab/` to be cloned at runtime. Serve only replaces or removes what it synced: `Camera`, `Terrain` and anything you built in Studio stay as they are.
+
+`init` also initializes a Git repository if one doesn't already exist.
 
 ### Installing Dependencies
 To install all tools and packages listed in your `chain.toml`:
