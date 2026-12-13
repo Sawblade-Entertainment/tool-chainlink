@@ -234,7 +234,8 @@ func handleVersion() {
 }
 
 // handleUpdate replaces ~/.chainlink/bin/chainlink with the latest release
-// binary for this platform, then lets the new binary refresh the Studio plugin.
+// binary for this platform, then lets the new binary refresh the Studio plugin
+// and download the Lune release it was built with.
 func handleUpdate(args []string) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	check := fs.Bool("check", false, "only report whether an update is available")
@@ -261,8 +262,10 @@ func handleUpdate(args []string) error {
 
 	_, isRelease := parseReleaseVersion(chainlinkVersion)
 	newer := !isRelease || versionNewer(latest, chainlinkVersion)
-	if !newer && !*force {
+	if !newer && !*force && !*check {
 		status("Up to date", sgrGreen, "chainlink %s", chainlinkVersion)
+		// No new binary will run self-install, so fetch Lune here if missing.
+		ensureBundledLune()
 		return nil
 	}
 	if *check {

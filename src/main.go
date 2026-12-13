@@ -106,7 +106,7 @@ func main() {
 		// The tool owns stdout, so ChainLink's own messages go to stderr.
 		uiOut, colorOut = os.Stderr, colorStderr
 		// If the tool ran but returned an exit code, runToolBySpec already exited with it.
-		if err := proxyToTool(invokedAs, os.Args[1:]); err != nil {
+		if err := proxyToToolOrBundled(invokedAs, os.Args[1:]); err != nil {
 			fail("", err)
 		}
 		return
@@ -702,6 +702,8 @@ func handleGlobal() error {
 	if err := installPlugin(); err != nil {
 		warnf("failed to install Studio plugin: %v", err)
 	}
+
+	ensureBundledLune()
 
 	return nil
 }
@@ -1333,6 +1335,16 @@ func proxyToTool(toolName string, args []string) error {
 		return err
 	}
 	return runToolBySpec(spec, toolName, args)
+}
+
+// proxyToToolOrBundled is proxyToTool, but runs the Lune that self-install
+// downloads when chain.toml (or the whole file) doesn't define lune.
+func proxyToToolOrBundled(toolName string, args []string) error {
+	err := proxyToTool(toolName, args)
+	if errors.Is(err, errToolNotDefined) && strings.EqualFold(toolName, "lune") {
+		return runToolBySpec(bundledLuneSpec(), "lune", args)
+	}
+	return err
 }
 
 // toolBinary returns the executable of the tool spec names, installing the

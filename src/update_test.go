@@ -251,6 +251,7 @@ func updateTestSetup(t *testing.T, current, latest string) (home string, f *fake
 		return nil
 	}
 	t.Cleanup(func() { updateRunSelfInstall = oldRun })
+	stubBundledLune(t)
 	return home, f, &calls
 }
 

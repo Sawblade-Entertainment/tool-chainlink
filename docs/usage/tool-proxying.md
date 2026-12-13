@@ -23,6 +23,8 @@ To set up proxying for a tool, create a symlink in a directory that is in your s
 ln -s $(which chainlink) /usr/local/bin/selene
 ```
 
+On Windows, name the link `selene.exe`: terminals there only run files with an extension such as `.exe`. ChainLink makes these links itself when it installs a tool. Creating a symlink on Windows needs Developer Mode or an administrator, so without those ChainLink makes a hard link instead, or a copy of `chainlink.exe` as a last resort. Each works the same way, and `chainlink update` makes them again for the new version.
+
 Now, whenever you run `selene`, ChainLink will ensure the version specified in your current project's `chain.toml` is used. If you move to a different project with a different version of Selene in its `chain.toml`, the same `selene` command will automatically use that version instead.
 
 ## Benefits

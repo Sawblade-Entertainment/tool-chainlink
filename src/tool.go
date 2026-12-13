@@ -446,8 +446,8 @@ func chainlinkBinaryName(goos string) string {
 	return "chainlink"
 }
 
-// linkTool points ~/.chainlink/bin/<toolName> at the chainlink binary, which
-// proxies the call to the installed tool.
+// linkTool points ~/.chainlink/bin/<toolName> (<toolName>.exe on Windows) at
+// the chainlink binary, which proxies the call to the installed tool.
 func linkTool(home, toolName string) error {
 	globalBinDir := filepath.Join(home, ".chainlink", "bin")
 	if err := os.MkdirAll(globalBinDir, 0755); err != nil {
@@ -457,7 +457,90 @@ func linkTool(home, toolName string) error {
 	if err != nil {
 		return err
 	}
-	return ensureSymlink(target, filepath.Join(globalBinDir, toolName))
+	return ensureToolLink(target, filepath.Join(globalBinDir, toolLinkName(runtime.GOOS, toolName)), runtime.GOOS)
+}
+
+// toolLinkName is the file name of a tool's link in ~/.chainlink/bin. Windows
+// terminals only run files with an extension in PATHEXT, so a link named
+// "lune" there is never found; "lune.exe" is.
+func toolLinkName(goos, toolName string) string {
+	if goos == "windows" && !strings.EqualFold(filepath.Ext(toolName), ".exe") {
+		return toolName + ".exe"
+	}
+	return toolName
+}
+
+// Package variables so tests can make links fail.
+var (
+	toolSymlink  = os.Symlink
+	toolHardlink = os.Link
+)
+
+// ensureToolLink makes link run target. It is a symlink where possible. On
+// Windows, where symlinks need Developer Mode or an admin, it falls back to a
+// hard link (any user may make one on NTFS) and then to a copy. The proxy
+// works out the tool from the name it was run as, so all three behave alike;
+// a hard link or copy keeps the old chainlink after an update until
+// self-install, which update runs, links it again.
+func ensureToolLink(target, link, goos string) error {
+	if goos != "windows" {
+		return ensureSymlink(target, link)
+	}
+	if sameSymlinkPath(target, link) {
+		return fmt.Errorf("refusing to replace %s with a link to itself", link)
+	}
+	if current, err := os.Readlink(link); err == nil && current == target {
+		return nil
+	}
+	if li, err := os.Lstat(link); err == nil && li.Mode().IsRegular() {
+		if ti, err := os.Stat(target); err == nil && os.SameFile(li, ti) {
+			return nil // a hard link to target already
+		}
+	}
+	if err := removeToolLink(link); err != nil {
+		return err
+	}
+	symErr := toolSymlink(target, link)
+	if symErr == nil {
+		return nil
+	}
+	hardErr := toolHardlink(target, link)
+	if hardErr == nil {
+		return nil
+	}
+	in, err := os.Open(target)
+	if err != nil {
+		return fmt.Errorf("failed to link %s (symlink: %v; hard link: %v): %w", link, symErr, hardErr, err)
+	}
+	defer in.Close()
+	if err := replaceFileFrom(link, in, 0755); err != nil {
+		return fmt.Errorf("failed to link %s (symlink: %v; hard link: %v; copy: %w)", link, symErr, hardErr, err)
+	}
+	return nil
+}
+
+// removeToolLink deletes an old link. A tool link that is running (lune.exe
+// while lune runs) can't be deleted on Windows but can be renamed, so it is
+// moved aside to a ".<name>.old-*" file that a later run sweeps up.
+func removeToolLink(link string) error {
+	removeStaleBackups(link)
+	if _, err := os.Lstat(link); err != nil {
+		return nil
+	}
+	if err := os.Remove(link); err == nil {
+		return nil
+	}
+	aside, err := os.CreateTemp(filepath.Dir(link), "."+filepath.Base(link)+".old-*")
+	if err != nil {
+		return fmt.Errorf("failed to replace %s: %w", link, err)
+	}
+	asidePath := aside.Name()
+	aside.Close()
+	os.Remove(asidePath)
+	if err := os.Rename(link, asidePath); err != nil {
+		return fmt.Errorf("failed to replace %s: %w", link, err)
+	}
+	return nil
 }
 
 // toolSymlinkTarget prefers the stable ~/.chainlink/bin/chainlink over the

@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -1426,4 +1427,106 @@ func TestAppendWindowsPath(t *testing.T) {
 			t.Errorf("appendWindowsPath(%q) = %q, want %q", tt.list, got, tt.want)
 		}
 	}
+}
+
+func TestToolLinkName(t *testing.T) {
+	for _, tt := range []struct{ goos, name, want string }{
+		{"windows", "lune", "lune.exe"},
+		{"windows", "lune.EXE", "lune.EXE"},
+		{"darwin", "lune", "lune"},
+		{"linux", "selene", "selene"},
+	} {
+		if got := toolLinkName(tt.goos, tt.name); got != tt.want {
+			t.Errorf("toolLinkName(%q, %q) = %q, want %q", tt.goos, tt.name, got, tt.want)
+		}
+	}
+}
+
+// stubToolLinks makes symlinks and/or hard links fail, as on Windows without
+// Developer Mode (symlinks) or across volumes (hard links).
+func stubToolLinks(t *testing.T, symlinkOK, hardlinkOK bool) {
+	t.Helper()
+	oldSym, oldHard := toolSymlink, toolHardlink
+	t.Cleanup(func() { toolSymlink, toolHardlink = oldSym, oldHard })
+	denied := errors.New("A required privilege is not held by the client.")
+	if !symlinkOK {
+		toolSymlink = func(string, string) error { return denied }
+	}
+	if !hardlinkOK {
+		toolHardlink = func(string, string) error { return denied }
+	}
+}
+
+func TestEnsureToolLinkWindowsFallbacks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	setup := func(t *testing.T) (target, link string) {
+		dir := t.TempDir()
+		target = filepath.Join(dir, "chainlink.exe")
+		installWriteFile(t, target, []byte("chainlink v1"), 0755)
+		return target, filepath.Join(dir, "lune.exe")
+	}
+
+	t.Run("symlink when allowed", func(t *testing.T) {
+		target, link := setup(t)
+		if err := ensureToolLink(target, link, "windows"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.Readlink(link); err != nil || got != target {
+			t.Errorf("lune.exe -> %q, %v", got, err)
+		}
+	})
+
+	t.Run("hard link without symlink rights", func(t *testing.T) {
+		target, link := setup(t)
+		stubToolLinks(t, false, true)
+		if err := ensureToolLink(target, link, "windows"); err != nil {
+			t.Fatal(err)
+		}
+		li, _ := os.Lstat(link)
+		ti, _ := os.Stat(target)
+		if li == nil || !li.Mode().IsRegular() || !os.SameFile(li, ti) {
+			t.Fatal("lune.exe is not a hard link to chainlink.exe")
+		}
+		// Already linked: left alone.
+		if err := ensureToolLink(target, link, "windows"); err != nil {
+			t.Fatal(err)
+		}
+		if li2, _ := os.Lstat(link); !os.SameFile(li, li2) {
+			t.Error("correct hard link was recreated")
+		}
+		// After an update replaces chainlink.exe, relinking points at the new one.
+		installWriteFile(t, target+".new", []byte("chainlink v2"), 0755)
+		if err := os.Rename(target+".new", target); err != nil {
+			t.Fatal(err)
+		}
+		if err := ensureToolLink(target, link, "windows"); err != nil {
+			t.Fatal(err)
+		}
+		if got := installReadFile(t, link); got != "chainlink v2" {
+			t.Errorf("lune.exe after update = %q", got)
+		}
+	})
+
+	t.Run("copy when no links work", func(t *testing.T) {
+		target, link := setup(t)
+		stubToolLinks(t, false, false)
+		if err := ensureToolLink(target, link, "windows"); err != nil {
+			t.Fatal(err)
+		}
+		if got := installReadFile(t, link); got != "chainlink v1" {
+			t.Errorf("lune.exe = %q", got)
+		}
+		if info, _ := os.Lstat(link); info.Mode()&0111 == 0 {
+			t.Error("copy not executable")
+		}
+	})
+
+	t.Run("self link refused", func(t *testing.T) {
+		target, _ := setup(t)
+		if err := ensureToolLink(target, target, "windows"); err == nil {
+			t.Error("self link accepted")
+		}
+	})
 }

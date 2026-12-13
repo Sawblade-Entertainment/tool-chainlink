@@ -25,9 +25,20 @@ jobs:
           go-version-file: src/go.mod
           cache-dependency-path: src/go.sum
 
+      # Pin the Lune that self-install downloads to the latest release now,
+      # and fail rather than fall back if GitHub can't say which that is.
+      - name: Find latest Lune
+        id: lune
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo lune-org/lune --json tagName --jq .tagName)
+          test -n "$tag"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
       # Tests already passed in the test job; build only.
       - name: Build
-        run: make build VERSION=${{ github.ref_name }}
+        run: make build VERSION=${{ github.ref_name }} LUNE_VERSION=${{ steps.lune.outputs.version }}
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4

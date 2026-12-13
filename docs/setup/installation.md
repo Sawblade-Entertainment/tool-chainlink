@@ -40,6 +40,7 @@ This command will:
 2. Copy the current binary to that directory.
 3. Add `~/.chainlink/bin` to your `PATH`: in your shell configuration file (e.g., `.zshrc` or `.bashrc`) on macOS and Linux, and in your user `PATH` on Windows.
 4. Install the ChainLink plugin into Roblox Studio's plugins folder.
+5. Download [Lune](https://github.com/lune-org/lune) from GitHub into `~/.chainlink/tools/lune` and link `~/.chainlink/bin/lune` (`lune.exe` on Windows). You get the Lune release that was latest when your ChainLink release was built. A project whose `chain.toml` pins its own `lune` under `[Tools]` still uses that one; anywhere else, `lune` runs this one.
 
 After running this, restart your terminal or run `source ~/.zshrc` (or the equivalent for your shell) to start using `chainlink` from anywhere.
 
@@ -51,6 +52,6 @@ ChainLink checks GitHub for a newer release at most once a day and, when one is 
 chainlink update
 ```
 
-This downloads the latest release for your platform into `~/.chainlink/bin` and refreshes the Studio plugin. Use `chainlink update --check` to only see whether an update is available, and `chainlink version` to see what you're running.
+This downloads the latest release for your platform into `~/.chainlink/bin`, refreshes the Studio plugin, and downloads the Lune release that ChainLink release was built with (already up to date, it still downloads Lune if it's missing). Use `chainlink update --check` to only see whether an update is available, and `chainlink version` to see what you're running.
 
 The check is skipped in CI, when output isn't a terminal, and for builds made from source. Set `CHAINLINK_NO_UPDATE_CHECK=1` to turn it off.
