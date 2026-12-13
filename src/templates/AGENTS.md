@@ -10,6 +10,7 @@ This is a Roblox project built with ChainLink (https://github.com/Sawblade-Enter
 - Then run `chainlink status --wait` before testing in Studio. It returns once Studio has applied every change, and exits 1 if serve or the Studio plugin isn't running or a change failed to sync. It also lists recent serve warnings, such as one asking for a serve restart. A play test that is already running keeps the old code, so stop it and start a new one.
 - Scripts are ChainLink-flavored Luau. Don't add `--!strict` or `--!native` headers. In `*Service.luau` and `*Controller.luau` files, don't write `local mod = {}` or `return mod`; attach functions to `mod`. `use`, `new` and `asset` are macros: always assign their result.
 - An error at line N in Studio is at line N-3 of the file (line N if the file starts with `--!strict` and nothing was injected).
+- Write helper scripts in plain Luau (no macros) under `tools/` and run them with `lune run tools/<name>.luau`, not Python: ChainLink installs Lune for every user. Python only where a tool requires it, such as Blender.
 - `chainlink assets` and `chainlink publish-place` change live Roblox content. Run `chainlink assets --dry-run` first, and ask before uploading or publishing.
 - Never print or commit `~/.chainlink/auth.toml` or a `ROBLOX_API_KEY`.
 <!-- chainlink:end -->

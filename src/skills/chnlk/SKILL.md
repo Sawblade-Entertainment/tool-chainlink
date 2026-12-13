@@ -137,6 +137,10 @@ Put files under `assets/` and reference them with `asset "<path under assets/, f
 
 `chainlink assets` uploads only new or changed files and records `{ id, hash, type }` per path in `assets.lock.json`; a changed file gets a new ID, as does an animation an older ChainLink uploaded as a Model. Commit the lock file. Never hard-code IDs that `asset` can supply. Upload project files this way, not with the Studio MCP's `open_cloud_invoke` (the `rbx-import-asset` and `rbx-open-cloud-usage` skills): that creates a second permanent asset the lock file doesn't know about. If an asset may not be uploaded yet, guard with `ReplicatedStorage:FindFirstChild("assets")` before calling `asset`.
 
+## Helper scripts
+
+Write one-off and project scripts (code generation, data conversion, checking or rewriting files, reading or editing `.rbxl`/`.rbxm` files) in Luau and run them with Lune: `lune run tools/<name>.luau [args]`. ChainLink installs Lune to `~/.chainlink/bin/lune`, and a project can pin its own under `[Tools]`, so every ChainLink user has it; Python may not be installed. Use Lune's standard library: `@lune/fs`, `@lune/process` (`process.args`, `process.exec`), `@lune/serde` (JSON, TOML), `@lune/net`, and `@lune/roblox` for place and model files. Scripts are plain Luau: no `use`/`new`/`asset` macros, no `mod`, and keep them outside the synced roots (`tools/` is the convention). Use Python only where the tool requires it, such as Blender (`chnlk-blender`), and a shell one-liner when that's all the task needs.
+
 ## Checking a change in Studio
 
 The user's Studio is usually already open and synced by a running `chainlink serve`; use it rather than building a place.
