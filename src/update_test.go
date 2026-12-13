@@ -241,7 +241,12 @@ func updateTestSetup(t *testing.T, current, latest string) (home string, f *fake
 	home, _ = installTestHome(t)
 	setChainlinkVersion(t, current)
 	f = newFakeChainlinkReleases(t, latest)
-	f.files[chainlinkReleaseAsset(runtime.GOOS, runtime.GOARCH)] = []byte("#!/bin/sh\necho " + latest + "\n")
+	// A stand-in program: a PE header on Windows, a shebang script elsewhere.
+	fake := "#!/bin/sh\necho " + latest + "\n"
+	if runtime.GOOS == "windows" {
+		fake = "MZ fake " + latest
+	}
+	f.files[chainlinkReleaseAsset(runtime.GOOS, runtime.GOARCH)] = []byte(fake)
 	f.files["chainlink-plan9-mips"] = []byte("wrong platform")
 
 	var calls []string
