@@ -155,6 +155,8 @@ The user's Studio is usually already open and synced by a running `chainlink ser
 1. Read `chain.toml` and neighbouring files; match their style and folder names.
 2. `chainlink add ...`, then `chainlink install`.
 3. Server logic in `server/*Service.luau`, client logic in `client/*Controller.luau`, shared code/data in `shared/`. Load the topic skill first when one applies: `chnlk-data` (saves), `chnlk-input` (controls), `chnlk-market` (selling), `chnlk-moderation` (text players show each other), `chnlk-animation`, `chnlk-audio`, `chnlk-blender` (3D models), `chnlk-blink` (networking), `chnlk-vide` and `chnlk-ui-design` (UI).
-4. Clone prefabs from `ServerStorage` in Services; author `.rbxmx` in Studio, not by hand.
+4. Put models where Roblox keeps them, and author `.rbxmx` in Studio or bake it (`bld-world`), not by hand:
+   - `scene/` (`Workspace`) for what is in the world from the start and stays there: the map, the lobby, static props. It replicates to players and renders and collides as soon as they join, with no Service code to place it.
+   - `prefab/` (`ServerStorage`) for what the server spawns, swaps or hides until needed: NPC and item templates, projectiles, maps or rounds loaded on demand. It doesn't replicate, so players can't see or read it. Services clone it and parent the clone to `workspace`.
 5. New images/sounds go in `assets/` and are referenced with `asset`; ask before running `chainlink assets`.
 6. Run `chainlink check`, then check it in Studio (above).
