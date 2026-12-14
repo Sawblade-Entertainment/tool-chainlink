@@ -28,10 +28,19 @@ func handleSourcemap(outputPath string) error {
 		if err := os.WriteFile(outputPath, data, 0644); err != nil {
 			return fmt.Errorf("failed to write sourcemap to file: %w", err)
 		}
-	} else {
-		fmt.Println(string(data))
+		// Quiet in text mode: luau-lsp runs this and reads the file.
+		return emitResult(sourcemapResult{Output: outputPath, Bytes: len(data)})
 	}
+	// With no file, stdout is the sourcemap itself, which is JSON already.
+	fmt.Println(string(data))
 	return nil
+}
+
+// sourcemapResult is what `chainlink sourcemap -o <file> --json` prints. With
+// no file the sourcemap itself goes to stdout.
+type sourcemapResult struct {
+	Output string `json:"output"`
+	Bytes  int    `json:"bytes"`
 }
 
 // buildSourcemap maps the project at root as `chainlink serve` would sync it.

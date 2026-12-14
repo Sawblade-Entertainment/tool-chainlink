@@ -75,8 +75,27 @@ chainlink assets
 # Publish a place file to Roblox, or build this project and publish it
 chainlink publish-place [game.rbxl]
 
-# Show help
+# Show help (for every command and flag as JSON: chainlink help --json)
 chainlink help
+```
+
+### Using ChainLink from scripts and agents
+
+Every command takes `--json` (and `-h` for its usage), built to be driven by an AI agent or a script:
+
+- **Machine-readable.** With `--json`, a command prints its result as one line of JSON on stdout. Status lines, hints and warnings go to stderr. Field names are stable: fields are added, never renamed or removed.
+- **Discoverable.** `chainlink help --json` describes every command, flag, default and exit code in one call; `chainlink <command> -h --json` describes one.
+- **Never prompts with `--json`.** What is missing is a usage error that names the flag to pass, such as `install` without `-y` (use `install --dry-run --json` to see what it would download first).
+- **Actionable errors.** With `--json`, an error goes to stderr as `{"error": "...", "usage": "..."}`; a usage error carries the command's usage line.
+- **Stable exit codes.** 0 success, 1 failure, 2 bad usage. A failed `check` and an out-of-sync `status` exit 1 with their result on stdout.
+- **Forgiving flags.** Flags go before or after arguments, with one dash or two; `--` ends them.
+
+```bash
+chainlink help --json                  # every command and flag
+chainlink install --dry-run --json     # what would be downloaded
+chainlink add Owner/Repo@v1.0.0 --tool --json
+chainlink check --json client          # {"files":..,"errors":..,"diagnostics":[..]}
+chainlink serve --json &               # prints {"url","port","session"} once listening
 ```
 
 ## Configuration

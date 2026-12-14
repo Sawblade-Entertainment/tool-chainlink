@@ -98,19 +98,22 @@ func TestParseInstallArgs(t *testing.T) {
 	tests := []struct {
 		args    []string
 		yes     bool
+		dryRun  bool
 		wantErr bool
 	}{
-		{nil, false, false},
-		{[]string{"-y"}, true, false},
-		{[]string{"--yes"}, true, false},
-		{[]string{"-y", "-y"}, true, false},
-		{[]string{"--force"}, false, true},
-		{[]string{"selene"}, false, true},
+		{nil, false, false, false},
+		{[]string{"-y"}, true, false, false},
+		{[]string{"--yes"}, true, false, false},
+		{[]string{"-y", "-y"}, true, false, false},
+		{[]string{"--dry-run"}, false, true, false},
+		{[]string{"--dry-run", "-y"}, true, true, false},
+		{[]string{"--force"}, false, false, true},
+		{[]string{"selene"}, false, false, true},
 	}
 	for _, tt := range tests {
-		yes, err := parseInstallArgs(tt.args)
-		if yes != tt.yes || (err != nil) != tt.wantErr {
-			t.Errorf("parseInstallArgs(%q) = %v, %v", tt.args, yes, err)
+		yes, dryRun, err := parseInstallArgs(tt.args)
+		if yes != tt.yes || dryRun != tt.dryRun || (err != nil) != tt.wantErr {
+			t.Errorf("parseInstallArgs(%q) = %v, %v, %v", tt.args, yes, dryRun, err)
 		}
 	}
 }

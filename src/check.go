@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -68,14 +67,9 @@ type CheckResult struct {
 }
 
 func handleCheck(args []string) error {
-	fset := flag.NewFlagSet("check", flag.ContinueOnError)
-	asJSON := fset.Bool("json", false, "print the result as JSON")
+	fset := newFlags("check", "[paths]")
 	if err := fset.Parse(args); err != nil {
 		return err
-	}
-	if *asJSON {
-		// Keep stdout for the JSON ("Downloading ..." goes to stderr).
-		uiOut, colorOut = os.Stderr, colorStderr
 	}
 	if !fileExists(chainTomlName) {
 		return fmt.Errorf("no %s here; run chainlink check in the project folder", chainTomlName)
@@ -94,10 +88,8 @@ func handleCheck(args []string) error {
 		return err
 	}
 
-	if *asJSON {
-		enc := json.NewEncoder(checkOut)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(res); err != nil {
+	if jsonMode {
+		if err := encodeJSONLine(checkOut, res); err != nil {
 			return err
 		}
 	} else {

@@ -6,7 +6,6 @@ import (
 	"embed"
 	"encoding/hex"
 	"errors"
-	"flag"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -49,22 +48,16 @@ type skillsOptions struct {
 // skill names, so `chainlink skills chnlk-vide --project` works as well.
 func parseSkillsArgs(args []string) (skillsOptions, error) {
 	var o skillsOptions
-	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
+	fs := newFlags("skills", "[names] [--project | --path <dir>] [--force]")
 	fs.StringVar(&o.Path, "path", "", "install into this skills directory")
-	fs.BoolVar(&o.Project, "project", false, "install into ./.claude/skills")
+	fs.BoolVar(&o.Project, "project", false, "install into ./.claude/skills, and add a ChainLink section to ./AGENTS.md")
 	fs.BoolVar(&o.Force, "force", false, "replace installed skills that differ from this version")
-	for {
-		if err := fs.Parse(args); err != nil {
-			return o, err
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		o.Names = append(o.Names, fs.Arg(0))
-		args = fs.Args()[1:]
+	if err := fs.Parse(args); err != nil {
+		return o, err
 	}
+	o.Names = fs.Args()
 	if o.Project && o.Path != "" {
-		return o, errors.New("use either --project or --path, not both")
+		return o, fs.Usagef("use either --project or --path, not both")
 	}
 	return o, nil
 }
@@ -255,6 +248,22 @@ func writeSkill(dest string, files skillFiles) (err error) {
 }
 
 // handleSkills installs the skills bundled with chainlink, or just the named ones.
+// skillsResult is what `chainlink skills --json` prints.
+type skillsResult struct {
+	Target    string   `json:"target"` // the directory the skills went into
+	Installed []string `json:"installed"`
+	Replaced  []string `json:"replaced"`
+	UpToDate  []string `json:"up_to_date"`
+	// Skipped skills differ from this version (edited, or from another
+	// release); --force replaces them.
+	Skipped        []string `json:"skipped"`
+	RetiredRemoved int      `json:"retired_removed"` // old-name skills removed
+	RetiredKept    int      `json:"retired_kept"`    // old-name skills left because they were edited or are links
+	// AgentsFile is what --project did to AGENTS.md: created, added, updated,
+	// up_to_date or left_alone.
+	AgentsFile string `json:"agents_file,omitempty"`
+}
+
 func handleSkills(args []string) error {
 	o, err := parseSkillsArgs(args)
 	if err != nil {
@@ -268,13 +277,16 @@ func handleSkills(args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to get current working directory: %w", err)
 	}
-	if err := installSkills(o, skillsTarget(o, home, cwd)); err != nil {
+	res, err := installSkills(o, skillsTarget(o, home, cwd))
+	if err != nil {
 		return err
 	}
 	if o.Project {
-		return writeAgentsSection(cwd)
+		if res.AgentsFile, err = writeAgentsSection(cwd); err != nil {
+			return err
+		}
 	}
-	return nil
+	return emitResult(res)
 }
 
 // agentsTemplate is the ChainLink section `chainlink skills --project` puts in
@@ -294,19 +306,19 @@ const (
 // adds the section to an existing AGENTS.md. A section already there (between
 // the markers) is replaced, so it follows the installed chainlink version;
 // the rest of the file is left as it is.
-func writeAgentsSection(dir string) error {
+func writeAgentsSection(dir string) (string, error) {
 	p := filepath.Join(dir, agentsFileName)
 	section := strings.TrimRight(agentsTemplate, "\n")
 	data, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		if err := os.WriteFile(p, []byte(section+"\n"), 0644); err != nil {
-			return fmt.Errorf("failed to write %s: %w", p, err)
+			return "", fmt.Errorf("failed to write %s: %w", p, err)
 		}
 		status("Created", sgrGreen, "%s", agentsFileName)
-		return nil
+		return "created", nil
 	}
 	if err != nil {
-		return fmt.Errorf("failed to read %s: %w", p, err)
+		return "", fmt.Errorf("failed to read %s: %w", p, err)
 	}
 
 	text := string(data)
@@ -325,33 +337,34 @@ func writeAgentsSection(dir string) error {
 		end += len(agentsEndMarker)
 		if text[start:end] == section {
 			status("Up to date", sgrBlue, "%s %s", agentsFileName, dim("(ChainLink section)"))
-			return nil
+			return "up_to_date", nil
 		}
 		updated = text[:start] + section + text[end:]
 		verb = "Updated"
 	default:
 		warnf("%s has a broken ChainLink section (%s and %s are missing or out of order), so it was left alone",
 			agentsFileName, agentsStartMarker, agentsEndMarker)
-		return nil
+		return "left_alone", nil
 	}
 	if err := os.WriteFile(p, []byte(updated), 0644); err != nil {
-		return fmt.Errorf("failed to write %s: %w", p, err)
+		return "", fmt.Errorf("failed to write %s: %w", p, err)
 	}
 	status(verb, sgrGreen, "%s %s", agentsFileName, dim("(ChainLink section)"))
-	return nil
+	return strings.ToLower(verb), nil
 }
 
-func installSkills(o skillsOptions, target string) error {
+func installSkills(o skillsOptions, target string) (skillsResult, error) {
+	res := skillsResult{Target: target, Installed: []string{}, Replaced: []string{}, UpToDate: []string{}, Skipped: []string{}}
 	if info, err := os.Stat(target); err == nil && !info.IsDir() {
-		return fmt.Errorf("%s is not a directory", target)
+		return res, fmt.Errorf("%s is not a directory", target)
 	}
 
 	available, err := readSkills(bundledSkills)
 	if err != nil {
-		return fmt.Errorf("failed to read the bundled skills: %w", err)
+		return res, fmt.Errorf("failed to read the bundled skills: %w", err)
 	}
 	if len(available) == 0 {
-		return errors.New("this build of chainlink has no skills bundled")
+		return res, errors.New("this build of chainlink has no skills bundled")
 	}
 
 	names := slices.Sorted(maps.Keys(available))
@@ -363,14 +376,14 @@ func installSkills(o skillsOptions, target string) error {
 			}
 		}
 		if len(unknown) > 0 {
-			return fmt.Errorf("unknown skill(s) %s; available: %s",
+			return res, fmt.Errorf("unknown skill(s) %s; available: %s",
 				strings.Join(unknown, ", "), strings.Join(names, ", "))
 		}
 		names = slices.Compact(slices.Sorted(slices.Values(o.Names)))
 	}
 
 	if err := os.MkdirAll(target, 0755); err != nil {
-		return fmt.Errorf("failed to create %s: %w", target, err)
+		return res, fmt.Errorf("failed to create %s: %w", target, err)
 	}
 
 	var installed, updated, current, skipped int
@@ -386,32 +399,37 @@ func installSkills(o skillsOptions, target string) error {
 				warnf("could not read the installed %s: %v", name, err)
 			}
 			if same {
+				res.UpToDate = append(res.UpToDate, name)
 				current++
 				status("Up to date", sgrBlue, "%s", name)
 				continue
 			}
 			if !o.Force {
 				skipped++
+				res.Skipped = append(res.Skipped, name)
 				status("Skipped", sgrYellow, "%s %s", name, dim("(differs from this version)"))
 				continue
 			}
 		}
 		if err := writeSkill(dest, files); err != nil {
-			return fmt.Errorf("failed to install %s: %w", name, err)
+			return res, fmt.Errorf("failed to install %s: %w", name, err)
 		}
 		if exists {
 			updated++
+			res.Replaced = append(res.Replaced, name)
 			status("Replaced", sgrGreen, "%s", name)
 		} else {
 			installed++
+			res.Installed = append(res.Installed, name)
 			status("Installed", sgrGreen, "%s", name)
 		}
 	}
 
 	removed, kept, err := removeRetiredSkills(target, names, len(o.Names) == 0)
 	if err != nil {
-		return err
+		return res, err
 	}
+	res.RetiredRemoved, res.RetiredKept = removed, kept
 
 	removedWhat := "old ones removed"
 	if removed == 1 {
@@ -433,7 +451,7 @@ func installSkills(o skillsOptions, target string) error {
 	if kept > 0 {
 		hintf("Kept skills are old-name copies that were edited or are links, so they were left in place; they load alongside the chnlk-* skills until you delete them.")
 	}
-	return nil
+	return res, nil
 }
 
 // retiredSkill is a skill an earlier release installed under a name this one
