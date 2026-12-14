@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -247,6 +246,24 @@ func (c openCloud) uploadAsset(a localAsset, creator map[string]string) (string,
 	return string(asset.AssetID), nil
 }
 
+// assetEntry is one file in `chainlink assets --json`.
+type assetEntry struct {
+	Path    string `json:"path"` // as shown, assets/<file>
+	Type    string `json:"type,omitempty"`
+	AssetID string `json:"asset_id,omitempty"` // once uploaded
+	Error   string `json:"error,omitempty"`    // why an upload failed
+}
+
+// assetsResult is what `chainlink assets --json` prints.
+type assetsResult struct {
+	DryRun bool `json:"dry_run"`
+	// Uploads are the files uploaded, or with dry_run the files that would be.
+	Uploads   []assetEntry `json:"uploads"`
+	Failed    []assetEntry `json:"failed"`
+	Forgotten []string     `json:"forgotten"` // lock entries for files that are gone (with dry_run: would be dropped)
+	UpToDate  int          `json:"up_to_date"`
+}
+
 // syncAssets uploads every file in assets/ that is new or changed since it was
 // last uploaded, and drops lock entries for files that are gone. The lock is
 // saved after each upload so a failure part way keeps what already succeeded.
@@ -278,15 +295,27 @@ func syncAssets(c openCloud, creator map[string]string, dryRun bool) error {
 		}
 	}
 
+	res := assetsResult{
+		DryRun:    dryRun,
+		Uploads:   []assetEntry{},
+		Failed:    []assetEntry{},
+		Forgotten: []string{},
+		UpToDate:  len(found) - len(pending),
+	}
+	for _, rel := range stale {
+		res.Forgotten = append(res.Forgotten, assetsDir+"/"+rel)
+	}
+
 	if dryRun {
 		for _, a := range pending {
 			status("Would upload", sgrCyan, "%s/%s %s", assetsDir, a.Rel, dim("("+lock.uploadNote(a)+")"))
+			res.Uploads = append(res.Uploads, assetEntry{Path: assetsDir + "/" + a.Rel, Type: a.Kind.Type})
 		}
 		for _, rel := range stale {
 			status("Would forget", sgrYellow, "%s/%s", assetsDir, rel)
 		}
 		status("Finished", sgrGreen, "%d to upload, %d up to date", len(pending), len(found)-len(pending))
-		return nil
+		return emitResult(res)
 	}
 
 	for _, rel := range stale {
@@ -306,6 +335,7 @@ func syncAssets(c openCloud, creator map[string]string, dryRun bool) error {
 		if err != nil {
 			warnf("%s/%s: %v", assetsDir, a.Rel, err)
 			failed++
+			res.Failed = append(res.Failed, assetEntry{Path: assetsDir + "/" + a.Rel, Type: a.Kind.Type, Error: err.Error()})
 			continue
 		}
 		lock[a.Rel] = lockedAsset{ID: id, Hash: a.Hash, Type: a.Kind.Type}
@@ -313,20 +343,28 @@ func syncAssets(c openCloud, creator map[string]string, dryRun bool) error {
 			return err
 		}
 		status("Uploaded", sgrGreen, "%s/%s %s", assetsDir, a.Rel, dim("rbxassetid://"+id))
+		res.Uploads = append(res.Uploads, assetEntry{Path: assetsDir + "/" + a.Rel, Type: a.Kind.Type, AssetID: id})
 	}
 
 	if failed > 0 {
+		// The result still goes out: it says what did upload.
+		if err := emitResult(res); err != nil {
+			return err
+		}
 		return fmt.Errorf("%d of %d upload(s) failed", failed, len(pending))
 	}
 	status("Finished", sgrGreen, "%d uploaded, %d up to date", len(pending), len(found)-len(pending))
-	return nil
+	return emitResult(res)
 }
 
 func handleAssets(args []string) error {
-	fs := flag.NewFlagSet("assets", flag.ContinueOnError)
+	fs := newFlags("assets", "[--dry-run]")
 	keyFlag := fs.String("api-key", "", "Open Cloud API key (overrides ROBLOX_API_KEY and auth.toml)")
 	dryRun := fs.Bool("dry-run", false, "list what would be uploaded without uploading")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := fs.NoArgs(); err != nil {
 		return err
 	}
 	if *dryRun {

@@ -82,25 +82,23 @@ func hintf(format string, args ...any) {
 	fmt.Fprintf(uiOut, "%*s %s\n", statusVerbWidth, "", dim(fmt.Sprintf(format, args...)))
 }
 
-// fail prints a red "error:" line to stderr and exits with status 1.
+// fail reports err (see report) and exits with the code for it.
 func fail(context string, err error) {
-	printFailure(context, err)
-	os.Exit(1)
+	os.Exit(report(context, err))
 }
 
-// printFailure prints what fail prints, without exiting.
+// printFailure reports err without exiting.
 func printFailure(context string, err error) {
-	msg := err.Error()
-	if context != "" {
-		msg = context + ": " + msg
-	}
-	fmt.Fprintf(os.Stderr, "%s %s\n", paint(colorStderr, "error:", sgrBold, sgrRed), msg)
+	report(context, err)
 }
 
-// usageFail prints the correct usage for a command and exits with status 2.
-func usageFail(usage string) {
-	fmt.Fprintf(os.Stderr, "%s %s\n", paint(colorStderr, "usage:", sgrBold, sgrYellow), usage)
-	os.Exit(2)
+// promptOut is where prompts and instructions that are not status lines go:
+// stdout, or stderr in JSON mode, where stdout is for the result.
+func promptOut() io.Writer {
+	if jsonMode {
+		return os.Stderr
+	}
+	return os.Stdout
 }
 
 // promptInput and promptIsInteractive are variables so tests can script
@@ -111,12 +109,13 @@ var (
 	promptIsInteractive = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 )
 
-// errNotInteractive is returned by confirm when nobody can answer the prompt.
+// errNotInteractive is returned by confirm when nobody can answer the prompt,
+// which is always so in JSON mode.
 var errNotInteractive = errors.New("confirmation required but stdin is not a terminal")
 
 // confirm asks a yes/no question; an empty answer means yes.
 func confirm(question string) (bool, error) {
-	if !promptIsInteractive() {
+	if jsonMode || !promptIsInteractive() {
 		return false, errNotInteractive
 	}
 	fmt.Fprintf(uiOut, "%s %s %s ", paint(colorOut, "?", sgrBold, sgrCyan), bold(question), dim("[Y/n]"))

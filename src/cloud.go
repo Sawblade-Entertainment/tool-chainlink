@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -71,27 +70,30 @@ var cloudKeyPermissions = [][2]string{
 }
 
 func printCloudKeyPermissions() {
-	fmt.Printf("Create an Open Cloud API key at %s with:\n", bold(robloxCredentialsURL))
+	if jsonMode {
+		return // an agent has the key already, or asks the user for it
+	}
+	fmt.Fprintf(promptOut(), "Create an Open Cloud API key at %s with:\n", bold(robloxCredentialsURL))
 	width := 0
 	for _, p := range cloudKeyPermissions {
 		width = max(width, len(p[0]))
 	}
 	for _, p := range cloudKeyPermissions {
-		fmt.Printf("  %s  %s\n", cyan(fmt.Sprintf("%-*s", width, p[0])), p[1])
+		fmt.Fprintf(promptOut(), "  %s  %s\n", cyan(fmt.Sprintf("%-*s", width, p[0])), p[1])
 	}
-	fmt.Println()
+	fmt.Fprintln(promptOut())
 }
 
 // handleLoginCloud saves an Open Cloud API key to auth.toml, prompting for it
 // unless --api-key is given. The permissions the key needs are printed first.
 func handleLoginCloud(args []string) error {
-	fs := flag.NewFlagSet("login-cloud", flag.ContinueOnError)
-	keyFlag := fs.String("api-key", "", "API key to save (skips the prompt)")
+	fs := newFlags("login-cloud", "[--api-key <key>]")
+	keyFlag := fs.String("api-key", "", "API key to save (skips the prompt; without it the key is read from stdin)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	if err := fs.NoArgs(); err != nil {
+		return err
 	}
 
 	printCloudKeyPermissions()
@@ -106,7 +108,7 @@ func handleLoginCloud(args []string) error {
 		return err
 	}
 	status("Saved", sgrGreen, "Open Cloud API key")
-	return nil
+	return emitResult(loginResult{API: robloxAPI, Saved: true})
 }
 
 // openCloud talks to the Open Cloud Assets API. base and sleep are fields so
@@ -278,8 +280,17 @@ func (c openCloud) publishPlace(placeID int64, filename, contentType string, dat
 	return c.upload("PATCH", "/assets/v1/assets/"+strconv.FormatInt(placeID, 10), request, filename, contentType, data)
 }
 
+// publishPlaceResult is what `chainlink publish-place --json` prints.
+type publishPlaceResult struct {
+	PlaceID   int64  `json:"place_id"`
+	Version   string `json:"version"`   // the revision Roblox made
+	Published bool   `json:"published"` // false for --draft
+	File      string `json:"file"`
+	Bytes     int    `json:"bytes"`
+}
+
 func handlePublishPlace(args []string) error {
-	fs := flag.NewFlagSet("publish-place", flag.ContinueOnError)
+	fs := newFlags("publish-place", "[file] [--draft]")
 	placeFlag := fs.Int64("place", 0, "place ID to publish to (overrides [Roblox] PlaceId)")
 	keyFlag := fs.String("api-key", "", "Open Cloud API key (overrides ROBLOX_API_KEY and auth.toml)")
 	draft := fs.Bool("draft", false, "save the version without publishing it")
@@ -287,7 +298,7 @@ func handlePublishPlace(args []string) error {
 		return err
 	}
 	if fs.NArg() > 1 {
-		return fmt.Errorf("expected at most one place file, got %d", fs.NArg())
+		return fs.Usagef("expected at most one place file, got %d", fs.NArg())
 	}
 
 	rcfg, err := loadRobloxConfig()
@@ -333,5 +344,11 @@ func handlePublishPlace(args []string) error {
 		verb = "Saved"
 	}
 	status(verb, sgrGreen, "place %d version %s", placeID, asset.RevisionID)
-	return nil
+	return emitResult(publishPlaceResult{
+		PlaceID:   placeID,
+		Version:   string(asset.RevisionID),
+		Published: !*draft,
+		File:      filename,
+		Bytes:     len(data),
+	})
 }

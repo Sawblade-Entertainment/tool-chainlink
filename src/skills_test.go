@@ -155,7 +155,7 @@ func TestInstallSkillsRemovesRetired(t *testing.T) {
 	linked := os.Symlink(linkTarget, filepath.Join(target, "linked")) == nil
 
 	// Installing one skill only removes what it replaces.
-	if err := installSkills(skillsOptions{Names: []string{"chnlk-vide"}}, target); err != nil {
+	if err := installSkillsErr(skillsOptions{Names: []string{"chnlk-vide"}}, target); err != nil {
 		t.Fatal(err)
 	}
 	withLink := func(names ...string) []string {
@@ -170,7 +170,7 @@ func TestInstallSkillsRemovesRetired(t *testing.T) {
 
 	// Installing everything removes every unchanged retired copy, keeps the
 	// edited one and the link, and leaves the link's target alone.
-	if err := installSkills(skillsOptions{}, target); err != nil {
+	if err := installSkillsErr(skillsOptions{}, target); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := dirNames(t, target), withLink("chnlk", "chnlk-builder", "chnlk-vide", "edited"); !slices.Equal(got, want) {
@@ -251,7 +251,7 @@ func TestInstallSkillsFreshAndRerun(t *testing.T) {
 	useSkills(t, testSkillFiles)
 	target := filepath.Join(t.TempDir(), "skills")
 
-	if err := installSkills(skillsOptions{}, target); err != nil {
+	if err := installSkillsErr(skillsOptions{}, target); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := dirNames(t, target), []string{"chnlk", "chnlk-builder", "chnlk-vide"}; !slices.Equal(got, want) {
@@ -270,7 +270,7 @@ func TestInstallSkillsFreshAndRerun(t *testing.T) {
 	if same, err := skillMatches(filepath.Join(target, "chnlk-vide"), skills["chnlk-vide"]); err != nil || !same {
 		t.Errorf("skillMatches with .DS_Store = %v, %v; want true", same, err)
 	}
-	if err := installSkills(skillsOptions{}, target); err != nil {
+	if err := installSkillsErr(skillsOptions{}, target); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -278,7 +278,7 @@ func TestInstallSkillsFreshAndRerun(t *testing.T) {
 func TestInstallSkillsSkipsChangedUnlessForced(t *testing.T) {
 	useSkills(t, testSkillFiles)
 	target := t.TempDir()
-	if err := installSkills(skillsOptions{}, target); err != nil {
+	if err := installSkillsErr(skillsOptions{}, target); err != nil {
 		t.Fatal(err)
 	}
 
@@ -293,7 +293,7 @@ func TestInstallSkillsSkipsChangedUnlessForced(t *testing.T) {
 	updated["chnlk-builder/SKILL.md"] = "builder v2"
 	useSkills(t, updated)
 
-	if err := installSkills(skillsOptions{}, target); err != nil {
+	if err := installSkillsErr(skillsOptions{}, target); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(edited); string(data) != "my edits" {
@@ -306,7 +306,7 @@ func TestInstallSkillsSkipsChangedUnlessForced(t *testing.T) {
 		t.Errorf("an existing skill was replaced without --force: %q", data)
 	}
 
-	if err := installSkills(skillsOptions{Force: true}, target); err != nil {
+	if err := installSkillsErr(skillsOptions{Force: true}, target); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(edited); string(data) != testSkillFiles["chnlk/SKILL.md"] {
@@ -329,14 +329,14 @@ func TestInstallSkillsNamed(t *testing.T) {
 	useSkills(t, testSkillFiles)
 	target := t.TempDir()
 
-	if err := installSkills(skillsOptions{Names: []string{"chnlk-vide", "chnlk-vide"}}, target); err != nil {
+	if err := installSkillsErr(skillsOptions{Names: []string{"chnlk-vide", "chnlk-vide"}}, target); err != nil {
 		t.Fatal(err)
 	}
 	if got := dirNames(t, target); !slices.Equal(got, []string{"chnlk-vide"}) {
 		t.Errorf("installed %v, want only vide", got)
 	}
 
-	err := installSkills(skillsOptions{Names: []string{"chnlk-vide", "nope", "not-a-skill"}}, target)
+	err := installSkillsErr(skillsOptions{Names: []string{"chnlk-vide", "nope", "not-a-skill"}}, target)
 	if err == nil || !strings.Contains(err.Error(), "nope, not-a-skill") || !strings.Contains(err.Error(), "available: chnlk, chnlk-builder, chnlk-vide") {
 		t.Errorf("err = %v", err)
 	}
@@ -354,7 +354,7 @@ func TestInstallSkillsForceReplacesSymlinkNotItsTarget(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
-	if err := installSkills(skillsOptions{Force: true, Names: []string{"chnlk-vide"}}, target); err != nil {
+	if err := installSkillsErr(skillsOptions{Force: true, Names: []string{"chnlk-vide"}}, target); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Lstat(filepath.Join(target, "chnlk-vide"))
@@ -368,14 +368,14 @@ func TestInstallSkillsForceReplacesSymlinkNotItsTarget(t *testing.T) {
 
 func TestInstallSkillsErrors(t *testing.T) {
 	useSkills(t, map[string]string{"README.md": "x"})
-	if err := installSkills(skillsOptions{}, t.TempDir()); err == nil || !strings.Contains(err.Error(), "no skills") {
+	if err := installSkillsErr(skillsOptions{}, t.TempDir()); err == nil || !strings.Contains(err.Error(), "no skills") {
 		t.Errorf("no skills: err = %v", err)
 	}
 
 	useSkills(t, testSkillFiles)
 	file := filepath.Join(t.TempDir(), "file")
 	os.WriteFile(file, nil, 0644)
-	if err := installSkills(skillsOptions{}, file); err == nil || !strings.Contains(err.Error(), "not a directory") {
+	if err := installSkillsErr(skillsOptions{}, file); err == nil || !strings.Contains(err.Error(), "not a directory") {
 		t.Errorf("file target: err = %v", err)
 	}
 }
@@ -418,7 +418,7 @@ func TestSkillsProjectWritesAgents(t *testing.T) {
 	}
 
 	// Running again leaves it as it is.
-	if err := writeAgentsSection(dir); err != nil {
+	if _, err := writeAgentsSection(dir); err != nil {
 		t.Fatal(err)
 	}
 	if again, _ := os.ReadFile(filepath.Join(dir, agentsFileName)); string(again) != want {
@@ -454,7 +454,7 @@ func TestWriteAgentsSectionExistingFile(t *testing.T) {
 			if err := os.WriteFile(p, []byte(c.before), 0644); err != nil {
 				t.Fatal(err)
 			}
-			if err := writeAgentsSection(dir); err != nil {
+			if _, err := writeAgentsSection(dir); err != nil {
 				t.Fatal(err)
 			}
 			if got, _ := os.ReadFile(p); string(got) != c.after {
@@ -481,4 +481,10 @@ func TestChainlinkSkillListsEveryCommand(t *testing.T) {
 			t.Errorf("skills/chnlk/SKILL.md has no CLI table row for `chainlink %s`", cmd)
 		}
 	}
+}
+
+// installSkillsErr is installSkills for the tests that only look at the error.
+func installSkillsErr(o skillsOptions, target string) error {
+	_, err := installSkills(o, target)
+	return err
 }

@@ -1457,15 +1457,27 @@ func checkPort(port int) error {
 
 // parseServeArgs reads `chainlink serve [-p <port>]`. A port of 0 means use chainlink.json's.
 func parseServeArgs(args []string) (int, error) {
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	port := portFlags(fs, "port to listen on (default: chainlink.json's port, or 8013)")
+	fs := newFlags("serve", "[-p <port>]")
+	port := portFlags(fs.FlagSet, "port to listen on (default: chainlink.json's port, or 8013)")
 	if err := fs.Parse(args); err != nil {
 		return 0, err
 	}
-	if fs.NArg() > 0 {
-		return 0, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	if err := fs.NoArgs(); err != nil {
+		return 0, err
 	}
-	return *port, checkPort(*port)
+	if err := checkPort(*port); err != nil {
+		return 0, fs.Usagef("%v", err)
+	}
+	return *port, nil
+}
+
+// serveResult is the one line `chainlink serve --json` prints on stdout once
+// it is listening; its log goes on to stderr. Start it in the background and
+// read this line to know it is ready.
+type serveResult struct {
+	URL     string `json:"url"`
+	Port    int    `json:"port"`
+	Session string `json:"session"`
 }
 
 func serve(args []string) error {
@@ -1518,6 +1530,9 @@ func serve(args []string) error {
 	if err != nil {
 		// Usually another serve (or app) has the port; Windows reports it as WSAEADDRINUSE.
 		return fmt.Errorf("%w\nIs another chainlink serve running? Pick another port with: chainlink serve -p <port>", err)
+	}
+	if err := emitResult(serveResult{URL: "http://" + addr, Port: cfg.Port, Session: s.queue.sessionID}); err != nil {
+		return err
 	}
 	log.Printf("%s on %s %s", paint(colorStderr, "Listening", sgrBold, sgrGreen), paint(colorStderr, "http://"+addr, sgrBold, sgrCyan), paint(colorStderr, "(session "+s.queue.sessionID+")", sgrDim))
 	for _, r := range cfg.Roots {

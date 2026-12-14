@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -229,22 +228,29 @@ func beginUpdateCheck(cmd string) *updateNotifier {
 	return startUpdateCheck(home)
 }
 
-func handleVersion() {
-	fmt.Fprintf(uiOut, "chainlink %s\n", chainlinkVersion)
+// updateResult is what `chainlink update --json` prints.
+type updateResult struct {
+	Current         string `json:"current"`
+	Latest          string `json:"latest"`
+	UpdateAvailable bool   `json:"update_available"`
+	Updated         bool   `json:"updated"`          // false for --check, or when already up to date
+	Binary          string `json:"binary,omitempty"` // where the new binary went
+	// RefreshSkills are commands that update skills installed by this version.
+	RefreshSkills []string `json:"refresh_skills,omitempty"`
 }
 
 // handleUpdate replaces ~/.chainlink/bin/chainlink with the latest release
 // binary for this platform, then lets the new binary refresh the Studio plugin
 // and download the Lune release it was built with.
 func handleUpdate(args []string) error {
-	fs := flag.NewFlagSet("update", flag.ContinueOnError)
+	fs := newFlags("update", "[--check] [--force]")
 	check := fs.Bool("check", false, "only report whether an update is available")
 	force := fs.Bool("force", false, "reinstall even if already on the latest version")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	if err := fs.NoArgs(); err != nil {
+		return err
 	}
 
 	home, err := os.UserHomeDir()
@@ -262,11 +268,12 @@ func handleUpdate(args []string) error {
 
 	_, isRelease := parseReleaseVersion(chainlinkVersion)
 	newer := !isRelease || versionNewer(latest, chainlinkVersion)
+	res := updateResult{Current: chainlinkVersion, Latest: latest, UpdateAvailable: newer}
 	if !newer && !*force && !*check {
 		status("Up to date", sgrGreen, "chainlink %s", chainlinkVersion)
 		// No new binary will run self-install, so fetch Lune here if missing.
 		ensureBundledLune()
-		return nil
+		return emitResult(res)
 	}
 	if *check {
 		if newer {
@@ -275,7 +282,7 @@ func handleUpdate(args []string) error {
 		} else {
 			status("Up to date", sgrGreen, "chainlink %s", chainlinkVersion)
 		}
-		return nil
+		return emitResult(res)
 	}
 
 	assetName := chainlinkReleaseAsset(runtime.GOOS, runtime.GOARCH)
@@ -313,6 +320,7 @@ func handleUpdate(args []string) error {
 		return fmt.Errorf("failed to write binary to %s: %w", dest, err)
 	}
 	status("Updated", sgrGreen, "chainlink %s → %s %s", chainlinkVersion, latest, dim(dest))
+	res.Updated, res.Binary = true, dest
 
 	// The plugin is embedded in the binary, so the new binary installs its own.
 	if err := updateRunSelfInstall(dest); err != nil {
@@ -328,8 +336,9 @@ func handleUpdate(args []string) error {
 	cwd, _ := os.Getwd()
 	for _, cmd := range staleSkillsCommands(home, cwd) {
 		hintf("Run `%s` to update the installed ChainLink skills to %s (this replaces local edits to them).", cmd, latest)
+		res.RefreshSkills = append(res.RefreshSkills, cmd)
 	}
-	return nil
+	return emitResult(res)
 }
 
 // isReleaseExecutable reports whether a downloaded release asset is a program

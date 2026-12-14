@@ -543,6 +543,13 @@ func (b *Builder) buildModel(modelName string) error {
 	return nil
 }
 
+// buildResult is what `chainlink build --json` prints.
+type buildResult struct {
+	Output string `json:"output"`
+	Format string `json:"format"` // rbxl, rbxlx, rbxm or rbxmx
+	Bytes  int    `json:"bytes"`
+}
+
 func handleBuild(outputPath string) error {
 	cfg := loadConfig()
 	root, err := os.Getwd()
@@ -571,7 +578,12 @@ func handleBuild(outputPath string) error {
 	if b.readErrs > 0 {
 		return fmt.Errorf("build: %d file(s) could not be read; %s was not written", b.readErrs, outputPath)
 	}
-	return os.WriteFile(outputPath, b.encode(ext), 0644)
+	data := b.encode(ext)
+	if err := os.WriteFile(outputPath, data, 0644); err != nil {
+		return err
+	}
+	status("Built", sgrGreen, "%s %s", outputPath, dim(fmt.Sprintf("(%d KiB)", (len(data)+1023)/1024)))
+	return emitResult(buildResult{Output: outputPath, Format: strings.TrimPrefix(ext, "."), Bytes: len(data)})
 }
 
 // encode writes the built tree in the format of the output extension.

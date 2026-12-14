@@ -12,13 +12,13 @@ Tool/package manager, Studio sync server, Open Cloud uploader and Luau flavor (b
 | Command | Purpose |
 |---|---|
 | `chainlink init` | `git init` if needed; create `chain.toml` and empty `client/` and `server/` |
-| `chainlink install [-y]` | Install everything in `chain.toml`; asks before new downloads, `-y` skips (required without a terminal) |
+| `chainlink install [-y] [--dry-run]` | Install everything in `chain.toml`; asks before new downloads, `-y` skips (required without a terminal or with `--json`). `--dry-run` lists what would be downloaded |
 | `chainlink add owner/repo@tag --tool` | Add a tool |
 | `chainlink add scope/name@version --package` | Add a package |
 | `chainlink remove <name>` | Remove a tool or package |
 | `chainlink serve [-p <port>]` | Live-sync server for the Studio plugin (port 8013 or chainlink.json's; `-p` overrides). Only one Studio syncs a place at a time: others show "Locked by <user>" |
-| `chainlink check [--json] [paths]` | Type-check (luau-lsp, strict, with `use`/`new` resolved so module types flow) and lint (selene, when the project has `selene.toml`) without Studio; skips generated scripts (Blink output); prints `file:line:col: severity[code]: message` with the file's own line numbers; exit 1 on errors |
-| `chainlink status [--wait] [--timeout 30s] [--json]` | Whether the Studio plugin has applied every change `serve` has seen; exit 1 if not. `--wait` waits until it has |
+| `chainlink check [paths]` | Type-check (luau-lsp, strict, with `use`/`new` resolved so module types flow) and lint (selene, when the project has `selene.toml`) without Studio; skips generated scripts (Blink output); prints `file:line:col: severity[code]: message` with the file's own line numbers; exit 1 on errors |
+| `chainlink status [--wait] [--timeout 30s]` | Whether the Studio plugin has applied every change `serve` has seen; exit 1 if not. `--wait` waits until it has |
 | `chainlink ui [--port N] [--no-open]` | Browser dashboard of the setup and project, with buttons for the fixes |
 | `chainlink build <out>` | Build a place (`.rbxl`/`.rbxlx`) or `src/` as a model (`.rbxm`/`.rbxmx`) |
 | `chainlink sourcemap [-o path]` | Sourcemap for luau-lsp |
@@ -31,9 +31,11 @@ Tool/package manager, Studio sync server, Open Cloud uploader and Luau flavor (b
 | `chainlink skills [names] [--project] [--path DIR] [--force]` | Install these skills to `~/.claude/skills` (`--project`: `./.claude/skills` plus a ChainLink section in `./AGENTS.md`) |
 | `chainlink update [--check] [--force]` | Update chainlink from GitHub releases (also refreshes the Studio plugin) |
 | `chainlink version` | Print the version |
+| `chainlink help [command]` | Usage; `chainlink help --json` describes every command, flag, default and exit code |
 
+- **Agent use:** every command takes `--json` (one dash or two). It then prints its result as one line of JSON on stdout, moves status lines to stderr, never prompts, and reports an error to stderr as `{"error": "...", "usage": "..."}`. Exit codes: 0 success, 1 failure (a failed `check` or an out-of-sync `status` also exit 1, with the result on stdout), 2 bad usage. `chainlink help --json` lists every command and flag in one call; `chainlink <command> -h --json` describes one. Field names are stable: new fields are added, none renamed. Flags may come before or after arguments.
+- With `--json`, `install` without `-y` fails (exit 2) instead of asking; `install --dry-run --json` first lists what it would download. `login` needs `--token` (the GitHub browser flow is for people) and `login-cloud` reads the key from `--api-key` or stdin. `serve --json` and `ui --json` print one ready line (`url`, `port`) and then keep running: read that line, leave them in the background.
 - Prefer `add`/`remove` over hand-editing; pin exact versions.
-- Flags go before positional arguments (`publish-place --draft game.rbxl`); flags after a file are treated as extra files.
 - Registry tokens and the Open Cloud key live in `~/.chainlink/auth.toml`; never print or commit them. Key order: `--api-key`, then `ROBLOX_API_KEY` (use in CI), then `auth.toml`.
 - `assets` and `publish-place` change live Roblox content: run `assets --dry-run` first and confirm with the user before uploading or publishing (`--draft` saves without publishing).
 - `serve` and `ui` run until stopped: start them in the background (or leave them to the user), never in the foreground.

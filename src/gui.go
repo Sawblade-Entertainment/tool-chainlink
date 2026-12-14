@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -380,15 +379,22 @@ func openBrowserCommand(goos, url string) *exec.Cmd {
 	}
 }
 
+// uiResult is the one line `chainlink ui --json` prints on stdout once it is
+// listening. Open Link, which carries the access token, to use the page.
+type uiResult struct {
+	URL  string `json:"url"`
+	Link string `json:"link"`
+}
+
 func handleUI(args []string) error {
-	fset := flag.NewFlagSet("ui", flag.ContinueOnError)
+	fset := newFlags("ui", "[--port <n>] [--no-open]")
 	port := fset.Int("port", 0, "port to listen on (default: any free port)")
-	noOpen := fset.Bool("no-open", false, "print the URL without opening a browser")
+	noOpen := fset.Bool("no-open", false, "print the URL without opening a browser (--json never opens one)")
 	if err := fset.Parse(args); err != nil {
 		return err
 	}
-	if fset.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", fset.Arg(0))
+	if err := fset.NoArgs(); err != nil {
+		return err
 	}
 
 	home, err := os.UserHomeDir()
@@ -407,7 +413,12 @@ func handleUI(args []string) error {
 	link := fmt.Sprintf("http://%s/#token=%s", ln.Addr(), g.token)
 
 	status("Serving", sgrGreen, "ChainLink UI on %s", cyan("http://"+ln.Addr().String()))
-	if *noOpen {
+	if jsonMode {
+		if err := emitResult(uiResult{URL: "http://" + ln.Addr().String(), Link: link}); err != nil {
+			return err
+		}
+	}
+	if *noOpen || jsonMode {
 		hintf("Open %s", link)
 	} else if err := openBrowserCommand(runtime.GOOS, link).Start(); err != nil {
 		warnf("could not open a browser: %v", err)

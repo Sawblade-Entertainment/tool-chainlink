@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -268,16 +267,15 @@ func fetchServeStatus(port int, token string) (StatusResponse, error) {
 }
 
 func handleStatus(args []string) error {
-	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	fs := newFlags("status", "[--wait] [--timeout <d>] [-p <port>]")
 	wait := fs.Bool("wait", false, "wait until Studio has applied every change")
 	timeout := fs.Duration("timeout", 30*time.Second, "how long --wait waits")
-	asJSON := fs.Bool("json", false, "print the status as JSON")
-	portFlag := portFlags(fs, "the port chainlink serve listens on (default: chainlink.json's port, or 8013)")
+	portFlag := portFlags(fs.FlagSet, "the port chainlink serve listens on (default: chainlink.json's port, or 8013)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	if err := fs.NoArgs(); err != nil {
+		return err
 	}
 	if err := checkPort(*portFlag); err != nil {
 		return err
@@ -298,10 +296,8 @@ func handleStatus(args []string) error {
 		return err
 	}
 
-	if *asJSON {
-		enc := json.NewEncoder(statusOut)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(st); err != nil {
+	if jsonMode {
+		if err := encodeJSONLine(statusOut, st); err != nil {
 			return err
 		}
 	} else {
