@@ -208,7 +208,7 @@ var usageCommands = [][2]string{
 	{"publish-place [file] [--draft]", "Publish a place file (or a build of this project) to Roblox"},
 	{"assets [--dry-run]", "Upload new or changed files in assets/ to Roblox"},
 	{"self-install", "Install chainlink to ~/.chainlink/bin, add it to PATH, and install the Studio plugin"},
-	{"skills [names] [--project]", "Install the Claude Code skills bundled with chainlink to ~/.claude/skills (--project: ./.claude/skills, --path <dir>, --force)"},
+	{"skills [names] [--project]", "Install the Claude Code skills bundled with chainlink to ~/.claude/skills (--project: ./.claude/skills, plus a ChainLink section in ./AGENTS.md that ./CLAUDE.md imports; --path <dir>, --force)"},
 	{"update [--check]", "Update chainlink to the latest release from GitHub"},
 	{"version", "Show the chainlink version"},
 	{"help [command]", "Show this help, or a command's usage and flags"},

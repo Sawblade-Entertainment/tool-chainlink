@@ -297,10 +297,18 @@ func writeReceipt(home, dir string, r installReceipt) error {
 
 // verifyError is a download that is not the file it should be: a hash that
 // differs from a pin, or a pinned asset the release no longer has. Nothing is
-// installed from such a download.
+// installed from such a download. It is made by verifyFailed, so it always
+// carries a code.
 type verifyError struct{ msg string }
 
 func (e *verifyError) Error() string { return e.msg }
+
+// verifyFailed makes a verifyError with its code: codeVerificationFailed for a
+// download that failed a check, codeCacheDiffersFromLock for a cached copy
+// that is not the file chain.lock pins. errors.As still finds the verifyError.
+func verifyFailed(code errorCode, format string, a ...any) error {
+	return withCode(code, &verifyError{fmt.Sprintf(format, a...)})
+}
 
 // hashMismatch names both hashes: the one expected, with who expects it
 // ("chain.lock pins"), and the one the download has.
@@ -309,7 +317,7 @@ func hashMismatch(what, expects, want, got, advice string) error {
 	if advice != "" {
 		msg += " (" + advice + ")"
 	}
-	return &verifyError{msg}
+	return verifyFailed(codeVerificationFailed, "%s", msg)
 }
 
 const repinAdvice = "if the file was replaced upstream on purpose, 'chainlink install --repin' pins it again"
@@ -390,8 +398,8 @@ func (p *downloadPin) selectAsset(assets []GitHubAsset) (*GitHubAsset, error) {
 			return &assets[i], nil
 		}
 	}
-	return nil, &verifyError{fmt.Sprintf("%s pins the asset %s for %s, but the release has no asset of that name (%s)",
-		lockFileName, p.asset, lockPlatform(), repinAdvice)}
+	return nil, verifyFailed(codeVerificationFailed, "%s pins the asset %s for %s, but the release has no asset of that name (%s)",
+		lockFileName, p.asset, lockPlatform(), repinAdvice)
 }
 
 // verify checks the downloaded file against everything that says what it
@@ -414,7 +422,7 @@ func (p *downloadPin) verify(path, spec string, asset *GitHubAsset) error {
 			want, listed := built[asset.Name]
 			if !listed {
 				// An asset added to the release later must not get around the check.
-				return &verifyError{fmt.Sprintf("%s is not one of the release assets this chainlink was built to expect for %s; nothing was installed", asset.Name, spec)}
+				return verifyFailed(codeVerificationFailed, "%s is not one of the release assets this chainlink was built to expect for %s; nothing was installed", asset.Name, spec)
 			}
 			if want != got {
 				return hashMismatch(what, "this chainlink was built expecting", want, got, "")
@@ -585,8 +593,8 @@ func pinItems(config ChainLinkConfig, home string, lock *lockFile, repin bool) (
 		case it.Pinned && it.receipt.SHA256 == it.SHA256:
 			continue
 		case it.Pinned && !repin:
-			return pinned, &verifyError{fmt.Sprintf("the cached %s %s was installed from a file with SHA-256 %s, but %s pins %s (%s)",
-				it.Kind, it.Spec, it.receipt.SHA256, lockFileName, it.SHA256, repinAdvice)}
+			return pinned, verifyFailed(codeCacheDiffersFromLock, "the cached %s %s was installed from a file with SHA-256 %s, but %s pins %s (%s)",
+				it.Kind, it.Spec, it.receipt.SHA256, lockFileName, it.SHA256, repinAdvice)
 		}
 		if it.Kind == "package" {
 			lock.pinPackage(it.Spec, it.receipt)
@@ -699,8 +707,8 @@ func checkCachedTool(home, dir, spec string) error {
 		return err
 	}
 	if _, asset, ok := lock.toolPin(spec); ok && asset.SHA256 != receipt.SHA256 {
-		return &verifyError{fmt.Sprintf("the cached %s was installed from a file with SHA-256 %s, but %s pins %s; run 'chainlink install' to download and check the pinned file",
-			spec, receipt.SHA256, lockFileName, asset.SHA256)}
+		return verifyFailed(codeCacheDiffersFromLock, "the cached %s was installed from a file with SHA-256 %s, but %s pins %s; run 'chainlink install' to download and check the pinned file",
+			spec, receipt.SHA256, lockFileName, asset.SHA256)
 	}
 	return nil
 }
@@ -757,7 +765,7 @@ func verifyReleaseBinary(rel *GitHubRelease, asset *GitHubAsset, path, staging s
 		}
 		want, ok := listed[asset.Name]
 		if !ok {
-			return "", nil, &verifyError{fmt.Sprintf("the %s of release %s does not list %s; nothing was installed", sumsAssetName, rel.TagName, asset.Name)}
+			return "", nil, verifyFailed(codeVerificationFailed, "the %s of release %s does not list %s; nothing was installed", sumsAssetName, rel.TagName, asset.Name)
 		}
 		if want != sum {
 			return "", nil, hashMismatch(what, "the release's "+sumsAssetName+" lists", want, sum, "")

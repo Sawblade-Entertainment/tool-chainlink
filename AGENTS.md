@@ -27,6 +27,8 @@ CI (`.github/workflows/test.yml`) checks formatting, vets and tests on Linux, ma
 cd src && gofmt -l . && go vet ./... && go test ./...
 ```
 
+To try a build by hand, name the binary exactly `chainlink`, in a scratch folder. Run under a name that starts with `chainlink-`, it installs itself over `~/.chainlink/bin/chainlink` and the Studio plugin; under any other name it acts as a tool proxy (`classifyInvocation` in `src/main.go`). Tests reach commands through `runCLI` and need no binary.
+
 ## Rules a change must keep
 
 The CLI's conventions are listed at the top of [src/cli.go](src/cli.go).
@@ -37,3 +39,5 @@ The CLI's conventions are listed at the top of [src/cli.go](src/cli.go).
 - A new command goes in `commands()` and `usageCommands` in `src/main.go`, and gets a row in the CLI table of `src/skills/chnlk/SKILL.md`. Tests fail until all three agree.
 - A command is documented in three places that change together: `README.md`, `docs/usage/index.md` and `src/skills/chnlk/SKILL.md`.
 - A skill's folder is named `chnlk` or `chnlk-*`, and its `SKILL.md` declares the same `name:` (`TestBundledSkills`).
+- A failure a caller would act on differently has an error code, declared once in `src/errcodes.go` and never renamed. A new code needs a scenario in `codeScenarios` (`src/errcodes_test.go`) and a regenerated `docs/usage/errors.md`: `go test -run TestErrorCodesPage -args -write-error-codes` in `src/`.
+- Every file ChainLink downloads to unpack or run is hashed and checked first (`src/lock.go`): against `chain.lock`, a release's `SHA256SUMS` or GitHub's digest. A failed check is made with `verifyFailed` and installs nothing. `docs/trust.md` says what is trusted, so change it with the behavior.

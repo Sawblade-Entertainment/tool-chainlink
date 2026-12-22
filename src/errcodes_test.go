@@ -592,6 +592,45 @@ var codeScenarios = map[errorCode]func(t *testing.T) errorCode{
 		writeChainToml(t, chainTomlWithTool)
 		return failureCode(t, exitFailure, "install", "-y")
 	},
+	codeVerificationFailed: func(t *testing.T) errorCode {
+		cliProject(t)
+		w := installNewFakePackageRegistry(t)
+		w.pkgs["sleitnick/knit/1.7.0"] = installMakeZip(t, []installEntry{{Name: "src/init.luau", Body: "return {}"}})
+		writeChainToml(t, chainTomlWithPackage)
+		// chain.lock pins another file than the registry serves.
+		lock := &lockFile{Packages: map[string]lockPackage{"sleitnick/knit@1.7.0": {URL: "x", SHA256: strings.Repeat("1", 64)}}}
+		if _, err := writeLockFile(lockFileName, lock); err != nil {
+			t.Fatal(err)
+		}
+		return failureCode(t, exitFailure, "install", "-y")
+	},
+	codeCacheDiffersFromLock: func(t *testing.T) errorCode {
+		cliProject(t)
+		writeChainToml(t, "[Tools]\nluau-lsp = \""+defaultLuauLspSpec+"\"\n")
+		// luau-lsp is cached, and its receipt says it came from another file
+		// than chain.lock pins, so check must not run it.
+		spec, err := parseToolSpec(defaultLuauLspSpec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		home, _ := os.UserHomeDir()
+		dir := filepath.Join(home, ".chainlink", "tools", spec.Name, spec.Tag)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		receipt := installReceipt{Spec: defaultLuauLspSpec, Platform: lockPlatform(), Tag: spec.Tag, Asset: "luau-lsp.zip", URL: "x", SHA256: strings.Repeat("9", 64)}
+		if err := writeReceipt(home, dir, receipt); err != nil {
+			t.Fatal(err)
+		}
+		lock := &lockFile{Tools: map[string]lockTool{defaultLuauLspSpec: {
+			Tag:    spec.Tag,
+			Assets: map[string]lockAsset{lockPlatform(): {Name: "luau-lsp.zip", SHA256: strings.Repeat("1", 64)}},
+		}}}
+		if _, err := writeLockFile(lockFileName, lock); err != nil {
+			t.Fatal(err)
+		}
+		return failureCode(t, exitFailure, "check")
+	},
 
 	codeVersionExists: func(t *testing.T) errorCode {
 		cliProject(t)

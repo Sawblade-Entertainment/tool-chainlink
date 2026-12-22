@@ -146,6 +146,12 @@ var (
 	codeNoPlatformAsset = declareCode("no-platform-asset",
 		"The release exists but has no file for this operating system and CPU.",
 		"Use a version of the tool that publishes a build for this platform.")
+	codeVerificationFailed = declareCode("verification-failed",
+		"A download is not the file it should be: its SHA-256 differs from what `chain.lock` pins, the release's `SHA256SUMS` lists, GitHub reports or this chainlink was built to expect, or the release no longer has the pinned file. Nothing was installed.",
+		"Stop and tell the user; don't retry around it or remove the pin. If the file was replaced upstream on purpose, `chainlink install --repin` pins the new one.")
+	codeCacheDiffersFromLock = declareCode("cache-differs-from-lock",
+		"A cached tool or package was installed from a different file than `chain.lock` pins. A cached tool in that state is not run.",
+		"Run `chainlink install`, which downloads the pinned file and checks it, then run the command again.")
 
 	// Publishing and uploading.
 	codeVersionExists = declareCode("version-exists",
