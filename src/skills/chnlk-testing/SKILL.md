@@ -119,6 +119,12 @@ describe("Damage.apply", function()
 end)
 ```
 
+**Prove it can fail.** A test that has never failed has shown nothing. After
+writing a test, a validation (such as a remote's argument check) or a guard,
+break the code on purpose once (flip the comparison, comment out the check),
+run the test or send the bad input again and watch it fail, then restore the
+code. If it still passes, it isn't testing what you think.
+
 ## 4. Local multi-client server
 
 Studio → **Test** tab → **Clients and Servers**: choose *Local Server*, set the
