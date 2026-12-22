@@ -270,7 +270,7 @@ func handleInit() error {
 
 	// 2. Create chain.toml
 	if _, err := os.Stat("chain.toml"); err == nil {
-		return fmt.Errorf("chain.toml already exists")
+		return codedf(codeAlreadyAProject, "chain.toml already exists")
 	}
 
 	status("Creating", sgrCyan, "chain.toml")
@@ -343,7 +343,7 @@ func configTable(raw map[string]any, name string, create bool) (map[string]any, 
 	}
 	t, ok := raw[key].(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("%s in chain.toml must be a table", key)
+		return nil, codedf(codeInvalidChainToml, "%s in chain.toml must be a table", key)
 	}
 	return t, nil
 }
@@ -358,7 +358,7 @@ type removeResult struct {
 func handleRemove(name string) error {
 	raw, err := loadRawConfig("chain.toml")
 	if err != nil {
-		return fmt.Errorf("could not find chain.toml: %w", err)
+		return fmt.Errorf("could not find chain.toml: %w", chainTomlError(err))
 	}
 
 	// Check tools first, then packages (case-insensitive)
@@ -418,10 +418,10 @@ func handleAdd(args []string) error {
 	if isTool {
 		section = "Tools"
 		if err != nil {
-			return fmt.Errorf("invalid tool spec. Expected format 'owner/repo@tag'")
+			return codedf(codeInvalidSpec, "invalid tool spec. Expected format 'owner/repo@tag'")
 		}
 	} else if err != nil {
-		return fmt.Errorf("invalid package spec. Expected format 'scope/name@version'")
+		return codedf(codeInvalidSpec, "invalid package spec. Expected format 'scope/name@version'")
 	}
 
 	raw, err := loadRawConfig("chain.toml")
@@ -429,7 +429,7 @@ func handleAdd(args []string) error {
 		// Create new config if not exists
 		raw = map[string]any{"Tools": map[string]any{}, "Packages": map[string]any{}}
 	} else if err != nil {
-		return fmt.Errorf("failed to parse chain.toml: %w", err)
+		return codedf(codeInvalidChainToml, "failed to parse chain.toml: %w", err)
 	}
 
 	table, err := configTable(raw, section, true)
@@ -513,11 +513,11 @@ func confirmDownloads(pending []pendingDownload, assumeYes bool) error {
 	}
 	ok, err := confirm(fmt.Sprintf("Download %d item(s)?", len(pending)))
 	if errors.Is(err, errNotInteractive) {
-		return &usageError{
+		return withCode(codeConfirmationRequired, &usageError{
 			msg:   fmt.Sprintf("%v; re-run with 'chainlink install -y' to download %d item(s) without asking ('--dry-run' lists them)", err, len(pending)),
 			usage: installUsage,
 			cause: err,
-		}
+		})
 	} else if err != nil {
 		return err
 	}
@@ -565,7 +565,7 @@ func installAll(assumeYes bool) error { return installProject(assumeYes, false) 
 func installProject(assumeYes, dryRun bool) error {
 	var config ChainLinkConfig
 	if _, err := toml.DecodeFile("chain.toml", &config); err != nil {
-		return fmt.Errorf("could not find chain.toml: %w", err)
+		return fmt.Errorf("could not find chain.toml: %w", chainTomlError(err))
 	}
 
 	home, err := os.UserHomeDir()
@@ -897,7 +897,7 @@ func fetchIndexConfig(registry string) (*IndexConfig, error) {
 func fetchIndexConfigFrom(client *http.Client, rawURL string) (*IndexConfig, error) {
 	resp, err := client.Get(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch registry config: %w", err)
+		return nil, codedf(codeNetworkError, "failed to fetch registry config: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -982,7 +982,8 @@ func handleLogin(args []string) error {
 		if jsonMode {
 			// The device flow needs a person at a browser, and would hold the
 			// command until the code expires.
-			return fs.Usagef("%s logs in through GitHub in a browser; pass --token <token>, or ask the user to run 'chainlink login'", cfg.API)
+			return withCode(codeRegistryTokenMissing,
+				fs.Usagef("%s logs in through GitHub in a browser; pass --token <token>, or ask the user to run 'chainlink login'", cfg.API))
 		}
 		if err := promptGithubAuth(cfg.API, cfg.GithubOAuthID); err != nil {
 			return err
@@ -995,7 +996,7 @@ func promptAPIKey(api string) error {
 	fmt.Fprintf(promptOut(), "The package registry requires an API key to publish to %s.\n", bold(api))
 	key, err := readAPIKey("Enter an API key:")
 	if err != nil {
-		return err
+		return withCode(codeRegistryTokenMissing, err)
 	}
 	if err := setToken(api, key); err != nil {
 		return err
@@ -1314,11 +1315,11 @@ func handlePublish(args []string) error {
 
 	var config ChainLinkConfig
 	if _, err := toml.DecodeFile("chain.toml", &config); err != nil {
-		return fmt.Errorf("could not find chain.toml: %w", err)
+		return fmt.Errorf("could not find chain.toml: %w", chainTomlError(err))
 	}
 
 	if config.Package.Name == "" || config.Package.Version == "" {
-		return fmt.Errorf("package name and version must be defined in chain.toml for publishing")
+		return codedf(codeMissingSetting, "package name and version must be defined in chain.toml for publishing")
 	}
 
 	status("Packaging", sgrCyan, "%s@%s", config.Package.Name, config.Package.Version)
@@ -1355,7 +1356,7 @@ func handlePublish(args []string) error {
 		var err error
 		token, err = getToken(api)
 		if err != nil {
-			return fmt.Errorf("authentication error: %w. Please run 'chainlink login' or use --token", err)
+			return codedf(codeRegistryTokenMissing, "authentication error: %w. Please run 'chainlink login' or use --token", err)
 		}
 	}
 
@@ -1372,16 +1373,20 @@ func handlePublish(args []string) error {
 
 	resp, err := registryClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("failed to execute upload request: %w", err)
+		return codedf(codeNetworkError, "failed to execute upload request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusConflict {
-		return fmt.Errorf("version already exists")
+		return codedf(codeVersionExists, "version already exists")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-		return fmt.Errorf("failed to publish package: %s\n%s", resp.Status, string(respBody))
+		err := fmt.Errorf("failed to publish package: %s\n%s", resp.Status, string(respBody))
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			return withCode(codeRegistryTokenRejected, err)
+		}
+		return err
 	}
 
 	status("Published", sgrGreen, "%s@%s", config.Package.Name, config.Package.Version)
@@ -1456,13 +1461,13 @@ func toolBinary(spec, alias string) (string, error) {
 		status("Missing", sgrYellow, "%s, installing it first", spec)
 		toolDir, err = InstallToolDir(s.Name, spec)
 		if err != nil {
-			return "", fmt.Errorf("could not find tool %s and installation failed: %v", s.Name, err)
+			return "", withCodeIfNone(codeToolMissing, fmt.Errorf("could not find tool %s and installation failed: %w", s.Name, err))
 		}
 	}
 
 	binaryPath, err := findToolBinary(toolDir, s.Name, runtime.GOOS)
 	if err != nil {
-		return "", fmt.Errorf("could not find binary for tool %s in %s: %w", s.Name, toolDir, err)
+		return "", codedf(codeToolMissing, "could not find binary for tool %s in %s: %w", s.Name, toolDir, err)
 	}
 	return binaryPath, nil
 }

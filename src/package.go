@@ -28,14 +28,14 @@ func InstallPackageList(packages map[string]string) error {
 func parsePackageSpec(packageName string) (scope, name, version string, err error) {
 	parts := strings.Split(packageName, "@")
 	if len(parts) != 2 {
-		return "", "", "", fmt.Errorf("invalid package name format: %s. Expected scope/name@version", packageName)
+		return "", "", "", codedf(codeInvalidSpec, "invalid package name format: %s. Expected scope/name@version", packageName)
 	}
 	scopeParts := strings.Split(parts[0], "/")
 	if len(scopeParts) != 2 || !validPathComponent(scopeParts[0]) || !validPathComponent(scopeParts[1]) {
-		return "", "", "", fmt.Errorf("invalid scope/name format: %s. Expected scope/name", parts[0])
+		return "", "", "", codedf(codeInvalidSpec, "invalid scope/name format: %s. Expected scope/name", parts[0])
 	}
 	if !validPathComponent(parts[1]) {
-		return "", "", "", fmt.Errorf("invalid package version in %s", packageName)
+		return "", "", "", codedf(codeInvalidSpec, "invalid package version in %s", packageName)
 	}
 	return scopeParts[0], scopeParts[1], parts[1], nil
 }
@@ -90,7 +90,7 @@ func InstallPackage(alias, packageName string) error {
 
 	zipPath := filepath.Join(staging, "package.zip")
 	if err := downloadRequest(req, zipPath); err != nil {
-		return fmt.Errorf("failed to download package: %v", err)
+		return fmt.Errorf("failed to download package: %w", err)
 	}
 
 	contents := filepath.Join(staging, "contents")

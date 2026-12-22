@@ -117,6 +117,9 @@ type StatusResponse struct {
 	Clients   []ClientStatus `json:"clients"`
 	InSync    bool           `json:"inSync"` // a plugin is connected and has applied everything
 	Warnings  []serveWarning `json:"warnings"`
+	// Code says why inSync is false: plugin-not-connected, sync-failed or
+	// sync-pending (see errcodes.go). It is absent when in sync.
+	Code errorCode `json:"code,omitempty"`
 }
 
 type ClientStatus struct {
@@ -180,6 +183,7 @@ func (s *Server) status() StatusResponse {
 	slices.SortFunc(out.Clients, func(a, b ClientStatus) int { return strings.Compare(a.ID, b.ID) })
 
 	out.InSync = statusInSync(out)
+	out.Code = statusCode(out)
 	return out
 }
 
@@ -200,6 +204,29 @@ func statusInSync(st StatusResponse) bool {
 		}
 	}
 	return connected > 0
+}
+
+// statusCode names why st is not in sync, or is "" when it is. What blocks
+// everything else comes first: without a connected plugin nothing can sync,
+// and a plugin that failed stays behind until it reconnects.
+func statusCode(st StatusResponse) errorCode {
+	if st.InSync {
+		return ""
+	}
+	connected, failed := 0, false
+	for _, c := range st.Clients {
+		if c.Connected {
+			connected++
+			failed = failed || c.Error != ""
+		}
+	}
+	switch {
+	case connected == 0:
+		return codePluginNotConnected
+	case failed:
+		return codeSyncFailed
+	}
+	return codeSyncPending
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -248,15 +275,15 @@ func fetchServeStatus(port int, token string) (StatusResponse, error) {
 	}
 	resp, err := statusHTTPClient.Do(req)
 	if err != nil {
-		return st, fmt.Errorf("chainlink serve is not running on 127.0.0.1:%d (start it with `chainlink serve` in the project folder)", port)
+		return st, codedf(codeServeNotRunning, "chainlink serve is not running on 127.0.0.1:%d (start it with `chainlink serve` in the project folder)", port)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		return st, fmt.Errorf("chainlink serve on port %d rejected the token in %s", port, configFileName)
+		return st, codedf(codeServeTokenRejected, "chainlink serve on port %d rejected the token in %s", port, configFileName)
 	case http.StatusNotFound:
-		return st, fmt.Errorf("the chainlink serve on port %d is too old to report status; restart it with this chainlink", port)
+		return st, codedf(codeServeOutdated, "the chainlink serve on port %d is too old to report status; restart it with this chainlink", port)
 	default:
 		return st, fmt.Errorf("chainlink serve on port %d answered HTTP %d", port, resp.StatusCode)
 	}
@@ -295,6 +322,7 @@ func handleStatus(args []string) error {
 	if err != nil {
 		return err
 	}
+	st.Code = statusCode(st) // here too: an older serve doesn't send it
 
 	if jsonMode {
 		if err := encodeJSONLine(statusOut, st); err != nil {

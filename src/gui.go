@@ -407,7 +407,7 @@ func handleUI(args []string) error {
 	}
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
-		return err
+		return listenError(err)
 	}
 	// The token rides in the fragment, which browsers never send to the server.
 	link := fmt.Sprintf("http://%s/#token=%s", ln.Addr(), g.token)

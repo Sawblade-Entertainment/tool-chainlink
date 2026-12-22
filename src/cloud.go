@@ -40,7 +40,7 @@ func loadRobloxConfig() (RobloxConfig, error) {
 		Roblox RobloxConfig `toml:"Roblox"`
 	}
 	if _, err := toml.DecodeFile(chainTomlName, &m); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return RobloxConfig{}, fmt.Errorf("could not read %s: %w", chainTomlName, err)
+		return RobloxConfig{}, codedf(codeInvalidChainToml, "could not read %s: %w", chainTomlName, err)
 	}
 	return m.Roblox, nil
 }
@@ -55,7 +55,7 @@ func robloxAPIKey(flagKey string) (string, error) {
 	}
 	k, err := getToken(robloxAPI)
 	if err != nil {
-		return "", errors.New("no Roblox API key: run 'chainlink login-cloud', set ROBLOX_API_KEY, or pass --api-key")
+		return "", codedf(codeCloudKeyMissing, "no Roblox API key: run 'chainlink login-cloud', set ROBLOX_API_KEY, or pass --api-key")
 	}
 	return k, nil
 }
@@ -101,7 +101,7 @@ func handleLoginCloud(args []string) error {
 	if key == "" {
 		var err error
 		if key, err = readAPIKey("Enter your Open Cloud API key:"); err != nil {
-			return err
+			return withCode(codeCloudKeyMissing, err)
 		}
 	}
 	if err := setToken(robloxAPI, key); err != nil {
@@ -237,12 +237,16 @@ func (c openCloud) do(req *http.Request, out any) error {
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return err
+		return withCode(codeNetworkError, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-		return fmt.Errorf("%s %s: %s\n%s", req.Method, req.URL.Path, resp.Status, strings.TrimSpace(string(data)))
+		err := fmt.Errorf("%s %s: %s\n%s", req.Method, req.URL.Path, resp.Status, strings.TrimSpace(string(data)))
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			return withCode(codeCloudKeyRejected, err)
+		}
+		return err
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
@@ -310,7 +314,7 @@ func handlePublishPlace(args []string) error {
 		placeID = *placeFlag
 	}
 	if placeID <= 0 {
-		return errors.New("no place ID: set PlaceId under [Roblox] in chain.toml or pass --place")
+		return codedf(codeMissingSetting, "no place ID: set PlaceId under [Roblox] in chain.toml or pass --place")
 	}
 	key, err := robloxAPIKey(*keyFlag)
 	if err != nil {

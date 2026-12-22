@@ -12,6 +12,6 @@ This is a Roblox project built with ChainLink (https://github.com/Sawblade-Enter
 - An error at line N in Studio is at line N-3 of the file (line N if the file starts with `--!strict` and nothing was injected).
 - Write helper scripts in plain Luau (no macros) under `tools/` and run them with `lune run tools/<name>.luau`, not Python: ChainLink installs Lune for every user. Python only where a tool requires it, such as Blender.
 - `chainlink assets` and `chainlink publish-place` change live Roblox content. Run `chainlink assets --dry-run` first, and ask before uploading or publishing.
-- Every `chainlink` command takes `--json`: one line of JSON on stdout, errors as `{"error", "usage"}` on stderr, no prompts (so `install` needs `-y`). `chainlink help --json` lists every command and flag. Exit codes: 0 success, 1 failure, 2 bad usage.
+- Every `chainlink` command takes `--json`: one line of JSON on stdout, errors as `{"error", "usage", "code"}` on stderr, no prompts (so `install` needs `-y`). Branch on `code` (`serve-not-running`, `not-a-project`, ...; `check` and `status` put theirs in the result), not on the message: codes are never renamed. `chainlink help --json` lists every command, flag and error code. Exit codes: 0 success, 1 failure, 2 bad usage.
 - Never print or commit `~/.chainlink/auth.toml` or a `ROBLOX_API_KEY`.
 <!-- chainlink:end -->

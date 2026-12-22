@@ -155,7 +155,7 @@ chainlink install --dry-run --json # what would be downloaded, before `install -
 chainlink add Owner/Repo@v1.0.0 --tool --json
 ```
 
-With `--json` a command prints its result as one line of JSON on stdout, and status lines and warnings go to stderr. An error is printed to stderr as `{"error": "...", "usage": "..."}`. Commands never prompt in this mode: `install` needs `-y`, `login` needs `--token` and `login-cloud` takes the key from `--api-key` or stdin. Exit codes are 0 for success, 1 for failure (a failed `check` or an out-of-sync `status` too, with the result on stdout) and 2 for bad usage. Field names are stable; new fields may be added. `serve --json` and `ui --json` print one line (`url`, `port`) once they are listening and then keep running.
+With `--json` a command prints its result as one line of JSON on stdout, and status lines and warnings go to stderr. An error is printed to stderr as `{"error": "...", "usage": "...", "code": "..."}`, where `code` names the kind of failure and is never renamed: [Error codes](errors.md) lists them. Commands never prompt in this mode: `install` needs `-y`, `login` needs `--token` and `login-cloud` takes the key from `--api-key` or stdin. Exit codes are 0 for success, 1 for failure (a failed `check` or an out-of-sync `status` too, with the result on stdout) and 2 for bad usage. Field names are stable; new fields may be added. `serve --json` and `ui --json` print one line (`url`, `port`) once they are listening and then keep running.
 
 ### Sync status
 Check whether Studio has applied every change `chainlink serve` has picked up, for example before a play test or from a script or coding agent:

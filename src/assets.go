@@ -212,7 +212,7 @@ func assetCreator(cfg RobloxConfig) (map[string]string, error) {
 	case cfg.UserId > 0:
 		return map[string]string{"userId": strconv.FormatInt(cfg.UserId, 10)}, nil
 	}
-	return nil, errors.New("no asset creator: set UserId or GroupId under [Roblox] in chain.toml")
+	return nil, codedf(codeMissingSetting, "no asset creator: set UserId or GroupId under [Roblox] in chain.toml")
 }
 
 // assetDisplayName is the file name without its extension, cut to maxAssetName runes.
@@ -252,6 +252,8 @@ type assetEntry struct {
 	Type    string `json:"type,omitempty"`
 	AssetID string `json:"asset_id,omitempty"` // once uploaded
 	Error   string `json:"error,omitempty"`    // why an upload failed
+	// Code is the failure's error code, when it has one (see errcodes.go).
+	Code errorCode `json:"code,omitempty"`
 }
 
 // assetsResult is what `chainlink assets --json` prints.
@@ -335,7 +337,7 @@ func syncAssets(c openCloud, creator map[string]string, dryRun bool) error {
 		if err != nil {
 			warnf("%s/%s: %v", assetsDir, a.Rel, err)
 			failed++
-			res.Failed = append(res.Failed, assetEntry{Path: assetsDir + "/" + a.Rel, Type: a.Kind.Type, Error: err.Error()})
+			res.Failed = append(res.Failed, assetEntry{Path: assetsDir + "/" + a.Rel, Type: a.Kind.Type, Error: err.Error(), Code: errorCodeOf(err)})
 			continue
 		}
 		lock[a.Rel] = lockedAsset{ID: id, Hash: a.Hash, Type: a.Kind.Type}
@@ -351,7 +353,7 @@ func syncAssets(c openCloud, creator map[string]string, dryRun bool) error {
 		if err := emitResult(res); err != nil {
 			return err
 		}
-		return fmt.Errorf("%d of %d upload(s) failed", failed, len(pending))
+		return codedf(codeUploadFailed, "%d of %d upload(s) failed", failed, len(pending))
 	}
 	status("Finished", sgrGreen, "%d uploaded, %d up to date", len(pending), len(found)-len(pending))
 	return emitResult(res)

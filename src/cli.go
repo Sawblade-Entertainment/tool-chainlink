@@ -16,7 +16,8 @@ package main
 //  4. Never prompts in JSON mode. Missing input is a usage error naming the
 //     flag to pass (install --yes, login --token, ...).
 //  5. Actionable errors. With --json, an error goes to stderr as
-//     {"error": "...", "usage": "..."}.
+//     {"error": "...", "usage": "...", "code": "..."}. The code names the
+//     kind of failure and is never renamed (errcodes.go declares them all).
 //  6. Stable exit codes: 0 success, 1 failure, 2 bad usage.
 //  7. Forgiving flags. Flags may come before or after positional arguments,
 //     with one dash or two (-json, --json). "--" ends the flags.
@@ -370,6 +371,7 @@ type suiteHelp struct {
 	Commands    []commandHelp `json:"commands"`
 	CommonFlags []flagHelp    `json:"common_flags"`
 	ExitCodes   []exitCode    `json:"exit_codes"`
+	ErrorCodes  []codeInfo    `json:"error_codes"` // every "code" an error or result can carry
 }
 
 func describeSuite() suiteHelp {
@@ -379,6 +381,7 @@ func describeSuite() suiteHelp {
 		Usage:       "chainlink <command> [args] [--json]",
 		CommonFlags: commonFlags,
 		ExitCodes:   exitCodes,
+		ErrorCodes:  errorCodes,
 	}
 	for _, c := range commands() {
 		h.Commands = append(h.Commands, describeCommand(c))
@@ -402,10 +405,10 @@ func unknownCommand(name string) error {
 	for _, c := range commands() {
 		names = append(names, c.name)
 	}
-	return &usageError{
+	return withCode(codeUnknownCommand, &usageError{
 		msg:   fmt.Sprintf("unknown command %q (commands: %s)", name, strings.Join(names, ", ")),
 		usage: "chainlink <command> [args] [--json]",
-	}
+	})
 }
 
 // handleHelp is `chainlink help [command]`.
@@ -446,7 +449,8 @@ func quietError(err error) bool {
 }
 
 // report prints err to stderr, as JSON in JSON mode, and returns the exit
-// code for it. context starts the message ("installing: ...").
+// code for it. context starts the message ("installing: ..."). The JSON form
+// carries the error's code when it has one (see errcodes.go).
 func report(context string, err error) int {
 	if err == nil || errors.Is(err, errHelp) {
 		return exitOK
@@ -467,9 +471,10 @@ func report(context string, err error) int {
 
 	if jsonMode {
 		encodeJSONLine(cliErr, struct {
-			Error string `json:"error"`
-			Usage string `json:"usage,omitempty"`
-		}{msg, usage})
+			Error string    `json:"error"`
+			Usage string    `json:"usage,omitempty"`
+			Code  errorCode `json:"code,omitempty"`
+		}{msg, usage, errorCodeOf(err)})
 		return code
 	}
 	if usage != "" {
