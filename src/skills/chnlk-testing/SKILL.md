@@ -1,6 +1,6 @@
 ---
 name: chnlk-testing
-description: Testing Roblox games built with ChainLink: unit tests (Jest-Lua, TestEZ, Lune), where specs live and which test code gets the use/new/asset macros, local multi-client servers and Team Test, bots for PvP, testing purchases, DataStores and rejoins, play tests through the Roblox Studio MCP, and checks before publishing a place. Use alongside the Studio MCP's rbx-unit-test and rbx-network-simulator skills.
+description: Testing Roblox games built with ChainLink: unit tests (Jest-Lua, TestEZ, Lune), where specs live and which test code gets the use/new/asset macros, local multi-client servers and Team Test, bots for PvP, testing purchases, DataStores and rejoins, play tests through the Roblox Studio MCP, dev hooks to start a play test part-way in (skip the intro, jump to a stage) and drive it with commands, and checks before publishing a place. Use alongside the Studio MCP's rbx-unit-test and rbx-network-simulator skills.
 ---
 
 # Roblox Testing
@@ -118,6 +118,12 @@ describe("Damage.apply", function()
     end)
 end)
 ```
+
+**Prove it can fail.** A test that has never failed has shown nothing. After
+writing a test, a validation (such as a remote's argument check) or a guard,
+break the code on purpose once (flip the comparison, comment out the check),
+run the test or send the bad input again and watch it fail, then restore the
+code. If it still passes, it isn't testing what you think.
 
 ## 4. Local multi-client server
 
@@ -246,6 +252,98 @@ save the place with test bots in it. For breakpoints and stepping, the
 Studio MCP's `rbx-debug` skill applies; set them at Studio line numbers
 (see the `chnlk` skill's line-number rule).
 
+### Dev hooks: start part-way in, and commands to drive the test
+
+A test that has to click through the title and intro and replay two stages to
+reach the boss costs a minute per loop, and hand-built debug attributes are
+different in every project. The bootstrapper has two hooks for this. Both run
+only in Studio (`RunService:IsStudio()`), so they need no gating of their own
+and a live server has neither.
+
+**Start preset.** In edit mode, before starting play, set a JSON object on
+`ReplicatedStorage`. After every `init` and before any `start`, the
+bootstrapper calls `mod:devStart(preset)` on each Service and Controller that
+defines it, on the server and on every client:
+
+```lua
+-- Studio MCP, datamodel Edit, before start_stop_play
+game.ReplicatedStorage:SetAttribute("ChainLinkDevStart", '{"stage": 3, "skipIntro": true, "coins": 250}')
+```
+
+```lua
+-- server/ProgressService.luau: the module that owns the state reads its part
+function mod:devStart(preset: { stage: number?, coins: number? })
+    mod.devStage = preset.stage  -- start() and playerAdded() use it instead of the saved value
+    mod.devCoins = preset.coins
+end
+```
+
+```lua
+-- client/IntroController.luau
+function mod:devStart(preset: { skipIntro: boolean? })
+    mod.skipIntro = preset.skipIntro == true -- start() goes straight to gameplay
+end
+```
+
+- Record in `devStart`, act in `start` / `playerAdded`: no player has joined
+  yet when it runs. For saved progress, apply the preset on top of the loaded
+  profile after the load, and don't save a preset over real data: use a test
+  place, or skip the save while a preset is active.
+- The Output shows `[ SERVER ] Dev start preset: {...}` when one was used. Set
+  the attribute to `nil` when done: it is saved with the place, and it would
+  quietly skip the intro in the user's own play tests too.
+- A value that isn't a JSON object is ignored with a warning.
+
+**Dev commands.** A `dev` table on a Service or Controller holds functions
+for whoever drives the test: jump to a stage, damage a boss, read state.
+
+```lua
+-- server/StageService.luau
+mod.dev = {
+    warp = function(stage: number)
+        mod.load(stage)
+    end,
+    hitBoss = function(damage: number)
+        mod.damageBoss(damage) -- the same function a player's hit ends in
+    end,
+    state = function()
+        return { stage = mod.current, bossHealth = mod.bossHealth }
+    end,
+}
+```
+
+```lua
+-- Studio MCP during play, datamodel Server
+local dev = game.ServerStorage:WaitForChild("ChainLinkDev", 5)
+print(table.concat(dev:Invoke(), ", "))   -- StageService.hitBoss, StageService.state, StageService.warp
+dev:Invoke("StageService.warp", 3)
+local s = dev:Invoke("StageService.state")
+print(if s.stage == 3 then "PASS" else "FAIL", "stage", s.stage)
+```
+
+| Side | `BindableFunction` | Reaches |
+|---|---|---|
+| Server | `ServerStorage.ChainLinkDev` | `dev` tables of `server/` modules |
+| Client | `ReplicatedStorage.ChainLinkDev` (datamodel `Client`; made on that client) | `dev` tables of `client/` modules |
+
+- A command is `<module name>.<function name>`; the rest of `Invoke`'s
+  arguments go to the function and its return values come back. `Invoke()`
+  lists the commands. It exists only when some module defines `dev`.
+- Prefer it to `require`-ing a Service from MCP code. A `require` from the
+  command bar or a plugin can return its own copy of the module, with empty
+  state, instead of the live one the bootstrapper started; a `dev` command
+  always runs inside the live module.
+- Make commands call the game's real entry points (`mod.damageBoss`, not
+  `boss.Health = 0`), so driving the test exercises the code players run.
+- Give every stateful Service a `state` command that returns a plain table:
+  assertions read it, instead of digging through instances.
+- Arguments and results cross a `BindableFunction`: tables are copied,
+  without metatables, and mixed or sparse tables lose keys. Pass and return
+  plain values and instances.
+- Client `dev` functions ship to players with the rest of the Controller.
+  Nothing calls them outside Studio, but an exploiter can, so they must not do
+  anything the client couldn't already do.
+
 ### Looking at the world during play
 
 In edit mode no camera scripts run, so `screen_capture` with
@@ -297,7 +395,7 @@ up again on the next frame after the unbind.
 3. Bots and cheater client run with no server errors and no accepted bad input.
 4. Leave/rejoin, death mid-action and purchase edge cases checked.
 5. Soak test: memory plateaus.
-6. Test bots and debug Controllers gated off (or absent) outside Studio.
+6. Test bots and debug Controllers gated off (or absent) outside Studio; the `ChainLinkDevStart` attribute cleared.
 7. Publish with `chainlink publish-place --draft` first, test the draft in a
    private server, and confirm with the user before publishing live.
 

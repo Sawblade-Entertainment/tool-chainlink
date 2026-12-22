@@ -28,14 +28,14 @@ func InstallPackageList(packages map[string]string) error {
 func parsePackageSpec(packageName string) (scope, name, version string, err error) {
 	parts := strings.Split(packageName, "@")
 	if len(parts) != 2 {
-		return "", "", "", fmt.Errorf("invalid package name format: %s. Expected scope/name@version", packageName)
+		return "", "", "", codedf(codeInvalidSpec, "invalid package name format: %s. Expected scope/name@version", packageName)
 	}
 	scopeParts := strings.Split(parts[0], "/")
 	if len(scopeParts) != 2 || !validPathComponent(scopeParts[0]) || !validPathComponent(scopeParts[1]) {
-		return "", "", "", fmt.Errorf("invalid scope/name format: %s. Expected scope/name", parts[0])
+		return "", "", "", codedf(codeInvalidSpec, "invalid scope/name format: %s. Expected scope/name", parts[0])
 	}
 	if !validPathComponent(parts[1]) {
-		return "", "", "", fmt.Errorf("invalid package version in %s", packageName)
+		return "", "", "", codedf(codeInvalidSpec, "invalid package version in %s", packageName)
 	}
 	return scopeParts[0], scopeParts[1], parts[1], nil
 }
@@ -48,7 +48,15 @@ func packageInstallDir(home, scope, name, version string) string {
 
 // InstallPackage installs a package by its name (e.g., "vibeonline/razorinput@0.1.0")
 // It downloads the package zip directly from the package registry and extracts it.
+// The zip is checked against chain.lock in the current folder, if that pins
+// the package.
 func InstallPackage(alias, packageName string) error {
+	return installPackage(alias, packageName, &downloadPin{})
+}
+
+// installPackage is InstallPackage with a say in what is downloaded and
+// checked: see downloadPin.
+func installPackage(alias, packageName string, pin *downloadPin) error {
 	scope, name, version, err := parsePackageSpec(packageName)
 	if err != nil {
 		return err
@@ -61,9 +69,12 @@ func InstallPackage(alias, packageName string) error {
 
 	// Checked before any network I/O so re-installs cost nothing.
 	globalPkgDir := packageInstallDir(home, scope, name, version)
-	if _, err := os.Stat(globalPkgDir); err == nil {
+	if _, err := os.Stat(globalPkgDir); err == nil && !pin.Refetch {
 		status("Cached", sgrBlue, "%s", packageName)
 		return nil
+	}
+	if err := pin.load("package", packageName); err != nil {
+		return err
 	}
 
 	// Construct the registry URL
@@ -90,7 +101,11 @@ func InstallPackage(alias, packageName string) error {
 
 	zipPath := filepath.Join(staging, "package.zip")
 	if err := downloadRequest(req, zipPath); err != nil {
-		return fmt.Errorf("failed to download package: %v", err)
+		return fmt.Errorf("failed to download package: %w", err)
+	}
+	// Checked before anything is unpacked.
+	if err := pin.verify(zipPath, packageName, nil); err != nil {
+		return err
 	}
 
 	contents := filepath.Join(staging, "contents")
@@ -100,9 +115,10 @@ func InstallPackage(alias, packageName string) error {
 	if err := extractZip(zipPath, contents); err != nil {
 		return fmt.Errorf("failed to extract package globally: %v", err)
 	}
-	if err := moveIntoPlace(contents, globalPkgDir); err != nil {
+	if err := placeInstall(contents, globalPkgDir, staging, pin.Refetch); err != nil {
 		return err
 	}
+	pin.installed(home, globalPkgDir, installReceipt{Spec: packageName, URL: url})
 
 	status("Installed", sgrGreen, "%s %s", packageName, dim(globalPkgDir))
 	return nil

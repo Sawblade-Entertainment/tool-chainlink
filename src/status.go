@@ -29,6 +29,12 @@ const (
 	maxSyncErrorLen = 300
 	// maxServeWarnings is how many recent serve warnings /status reports.
 	maxServeWarnings = 20
+	// lockReportMaxAge is how long a plugin's report that another Studio
+	// holds the place lock counts. The plugin renews it every 10 seconds while
+	// the holder is there, and ignores a lock that is 30 seconds stale.
+	lockReportMaxAge = 30 * time.Second
+	// maxLockUserLen caps the name of a lock's holder in a report.
+	maxLockUserLen = 100
 )
 
 // pluginClient is what serve knows about one Studio plugin from its polls.
@@ -38,6 +44,10 @@ type pluginClient struct {
 	current  bool      // the latest poll named this serve session
 	applied  uint64    // seq the plugin had applied at its latest poll (when current)
 	err      string    // sync error the plugin reported, if any
+	// lockedBy is the user whose Studio holds the place lock, as the plugin
+	// reported at lockedAt: it is not syncing because of it.
+	lockedBy string
+	lockedAt time.Time
 }
 
 func (s *Server) beginPoll(id string, current bool, since uint64, syncErr string) {
@@ -62,6 +72,38 @@ func (s *Server) beginPoll(id string, current bool, since uint64, syncErr string
 		c.applied = since
 	}
 	c.err = syncErr
+	c.lockedBy = "" // a plugin that polls holds the lock itself
+}
+
+// reportLock records that plugin id is kept from syncing by user's lock on
+// the place, or with no user that it no longer is.
+func (s *Server) reportLock(id, user string) {
+	if r := []rune(user); len(r) > maxLockUserLen {
+		user = string(r[:maxLockUserLen])
+	}
+	s.clientsMu.Lock()
+	defer s.clientsMu.Unlock()
+	c := s.clients[id]
+	if c == nil {
+		if user == "" {
+			return
+		}
+		if s.clients == nil {
+			s.clients = map[string]*pluginClient{}
+		}
+		c = &pluginClient{}
+		s.clients[id] = c
+	}
+	c.lockedBy = user
+	c.lockedAt = statusNow()
+}
+
+// handleLocked takes a plugin's report that another Studio holds the place
+// lock (?client=<id>&user=<name>), or with an empty user that none does.
+func (s *Server) handleLocked(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	s.reportLock(q.Get("client"), q.Get("user"))
+	writeJSON(w, map[string]any{"ok": true})
 }
 
 func (s *Server) endPoll(id string) {
@@ -117,6 +159,9 @@ type StatusResponse struct {
 	Clients   []ClientStatus `json:"clients"`
 	InSync    bool           `json:"inSync"` // a plugin is connected and has applied everything
 	Warnings  []serveWarning `json:"warnings"`
+	// Code says why inSync is false: plugin-not-connected, place-locked,
+	// sync-failed or sync-pending (see errcodes.go). It is absent when in sync.
+	Code errorCode `json:"code,omitempty"`
 }
 
 type ClientStatus struct {
@@ -127,6 +172,9 @@ type ClientStatus struct {
 	Behind     uint64    `json:"behind"`              // queued changes the plugin has not applied
 	Resyncing  bool      `json:"resyncing,omitempty"` // fetching a full snapshot (new connection or new serve)
 	Error      string    `json:"error,omitempty"`
+	// LockedBy is set for a plugin that is not connected because another
+	// Studio holds the place lock: the name of that Studio's user.
+	LockedBy string `json:"lockedBy,omitempty"`
 }
 
 func (s *Server) status() StatusResponse {
@@ -158,15 +206,23 @@ func (s *Server) status() StatusResponse {
 	now := statusNow()
 	s.clientsMu.Lock()
 	for id, c := range s.clients {
-		if c.polling == 0 && now.Sub(c.lastSeen) > clientForgetAfter {
+		locked := c.lockedBy != "" && now.Sub(c.lockedAt) <= lockReportMaxAge
+		if c.polling == 0 && now.Sub(c.lastSeen) > clientForgetAfter && !locked {
 			delete(s.clients, id)
 			continue
 		}
 		cs := ClientStatus{
-			ID:        id,
-			Connected: c.polling > 0 || now.Sub(c.lastSeen) <= clientIdleLimit,
+			ID: id,
+			// A plugin that lost the lock has stopped syncing, whenever it last polled.
+			Connected: !locked && (c.polling > 0 || now.Sub(c.lastSeen) <= clientIdleLimit),
 			LastSeen:  c.lastSeen,
 			Error:     c.err,
+		}
+		if locked {
+			cs.LockedBy = c.lockedBy
+			if c.lockedAt.After(cs.LastSeen) {
+				cs.LastSeen = c.lockedAt
+			}
 		}
 		// A poll from another session (or none yet) has applied nothing of this one.
 		if c.current && c.applied <= seq {
@@ -180,6 +236,7 @@ func (s *Server) status() StatusResponse {
 	slices.SortFunc(out.Clients, func(a, b ClientStatus) int { return strings.Compare(a.ID, b.ID) })
 
 	out.InSync = statusInSync(out)
+	out.Code = statusCode(out)
 	return out
 }
 
@@ -200,6 +257,42 @@ func statusInSync(st StatusResponse) bool {
 		}
 	}
 	return connected > 0
+}
+
+// statusCode names why st is not in sync, or is "" when it is. What blocks
+// everything else comes first: without a connected plugin nothing can sync,
+// and a plugin that failed stays behind until it reconnects.
+func statusCode(st StatusResponse) errorCode {
+	if st.InSync {
+		return ""
+	}
+	connected, failed := 0, false
+	for _, c := range st.Clients {
+		if c.Connected {
+			connected++
+			failed = failed || c.Error != ""
+		}
+	}
+	switch {
+	case connected == 0 && statusLockedBy(st) != "":
+		return codePlaceLocked
+	case connected == 0:
+		return codePluginNotConnected
+	case failed:
+		return codeSyncFailed
+	}
+	return codeSyncPending
+}
+
+// statusLockedBy returns the user whose Studio holds the place lock, as a
+// plugin that is kept from connecting reported it, or "".
+func statusLockedBy(st StatusResponse) string {
+	for _, c := range st.Clients {
+		if !c.Connected && c.LockedBy != "" {
+			return c.LockedBy
+		}
+	}
+	return ""
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -248,15 +341,15 @@ func fetchServeStatus(port int, token string) (StatusResponse, error) {
 	}
 	resp, err := statusHTTPClient.Do(req)
 	if err != nil {
-		return st, fmt.Errorf("chainlink serve is not running on 127.0.0.1:%d (start it with `chainlink serve` in the project folder)", port)
+		return st, codedf(codeServeNotRunning, "chainlink serve is not running on 127.0.0.1:%d (start it with `chainlink serve` in the project folder)", port)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		return st, fmt.Errorf("chainlink serve on port %d rejected the token in %s", port, configFileName)
+		return st, codedf(codeServeTokenRejected, "chainlink serve on port %d rejected the token in %s", port, configFileName)
 	case http.StatusNotFound:
-		return st, fmt.Errorf("the chainlink serve on port %d is too old to report status; restart it with this chainlink", port)
+		return st, codedf(codeServeOutdated, "the chainlink serve on port %d is too old to report status; restart it with this chainlink", port)
 	default:
 		return st, fmt.Errorf("chainlink serve on port %d answered HTTP %d", port, resp.StatusCode)
 	}
@@ -295,6 +388,7 @@ func handleStatus(args []string) error {
 	if err != nil {
 		return err
 	}
+	st.Code = statusCode(st) // here too: an older serve doesn't send it
 
 	if jsonMode {
 		if err := encodeJSONLine(statusOut, st); err != nil {
@@ -347,7 +441,11 @@ func printStatus(w io.Writer, st StatusResponse, port int, waited bool) {
 			failed = failed || c.Error != ""
 		}
 	}
-	if connected == 0 {
+	lockedBy := statusLockedBy(st)
+	if connected == 0 && lockedBy != "" {
+		line("Studio", sgrRed, "locked by %s", lockedBy)
+		hint("%s is syncing this place with ChainLink. Press Connect in the plugin once they disconnect.", lockedBy)
+	} else if connected == 0 {
 		line("Studio", sgrRed, "no plugin connected")
 		hint("Open the place in Studio and press Connect in the ChainLink plugin.")
 	}
@@ -355,7 +453,7 @@ func printStatus(w io.Writer, st StatusResponse, port int, waited bool) {
 	for _, c := range st.Clients {
 		switch {
 		case !c.Connected:
-			if connected == 0 {
+			if connected == 0 && lockedBy == "" {
 				hint("A plugin last polled %s ago.", now.Sub(c.LastSeen).Round(time.Second))
 			}
 		case c.Error != "":

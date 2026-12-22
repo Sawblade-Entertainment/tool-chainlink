@@ -15,6 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # For the build provenance attestation.
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -27,6 +30,8 @@ jobs:
 
       # Pin the Lune that self-install downloads to the latest release now,
       # and fail rather than fall back if GitHub can't say which that is.
+      # The SHA-256 GitHub reports for each of its assets is built in too, so
+      # a Lune asset replaced after this build is refused.
       - name: Find latest Lune
         id: lune
         env:
@@ -34,11 +39,34 @@ jobs:
         run: |
           tag=$(gh release view --repo lune-org/lune --json tagName --jq .tagName)
           test -n "$tag"
+          digests=$(gh api "repos/lune-org/lune/releases/tags/$tag" --jq '[.assets[] | select((.digest // "") | startswith("sha256:")) | "\(.name)=\(.digest | ltrimstr("sha256:"))"] | join(",")')
+          test -n "$digests"
+          # Both come from another repository and end up on the build's
+          # command line, so only plain names and hashes may pass.
+          case "$tag$digests" in
+            *[!A-Za-z0-9._=,-]*) echo "unexpected characters in Lune's tag or asset names" >&2; exit 1 ;;
+          esac
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "digests=$digests" >> "$GITHUB_OUTPUT"
 
       # Tests already passed in the test job; build only.
       - name: Build
-        run: make build VERSION=${{ github.ref_name }} LUNE_VERSION=${{ steps.lune.outputs.version }}
+        env:
+          LUNE_VERSION: ${{ steps.lune.outputs.version }}
+          LUNE_DIGESTS: ${{ steps.lune.outputs.digests }}
+        run: make build VERSION="$GITHUB_REF_NAME"
+
+      # Published with the binaries; `chainlink update` checks its download
+      # against it, and anyone can with `sha256sum -c SHA256SUMS`.
+      - name: Write SHA256SUMS
+        run: make sums && cat bin/SHA256SUMS
+
+      # Signed proof that these binaries were built by this workflow from this
+      # commit: `gh attestation verify <binary> -R <this repo>`.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: bin/chainlink-*
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4

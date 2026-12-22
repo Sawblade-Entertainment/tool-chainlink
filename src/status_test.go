@@ -372,3 +372,161 @@ func TestStatusCommandPortFlag(t *testing.T) {
 		t.Errorf("-p 99999: err = %v", err)
 	}
 }
+
+// ---------- Place lock reports ----------
+
+// statusReportLock reports to serve, as a plugin does, that user's Studio
+// holds the place lock (or with no user, that none does).
+func statusReportLock(t *testing.T, ts *httptest.Server, token, client, user string) int {
+	t.Helper()
+	q := url.Values{"client": {client}, "user": {user}}
+	req, err := http.NewRequest("GET", ts.URL+"/locked?"+q.Encode(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("X-ChainLink-Token", token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// statusSetNow makes serve's clock return what the returned pointer holds.
+func statusSetNow(t *testing.T) *time.Time {
+	t.Helper()
+	now := time.Now()
+	old := statusNow
+	statusNow = func() time.Time { return now }
+	t.Cleanup(func() { statusNow = old })
+	return &now
+}
+
+func TestStatusLockReport(t *testing.T) {
+	now := statusSetNow(t)
+	s := serveNewServer(t, defaultConfig())
+	ts := serveHTTP(t, s)
+
+	if code := statusReportLock(t, ts, "", "b", "Ada"); code != http.StatusOK {
+		t.Fatalf("report: HTTP %d", code)
+	}
+	st := s.status()
+	if len(st.Clients) != 1 {
+		t.Fatalf("status = %+v", st)
+	}
+	c := st.Clients[0]
+	if c.ID != "b" || c.Connected || c.LockedBy != "Ada" || !c.LastSeen.Equal(*now) {
+		t.Errorf("locked-out plugin = %+v", c)
+	}
+	if st.InSync || st.Code != codePlaceLocked {
+		t.Errorf("inSync %v, code %q", st.InSync, st.Code)
+	}
+
+	// The plugin renews the report while the holder is there; one that is
+	// not renewed stops counting, and a plugin that never polled is forgotten.
+	*now = now.Add(lockReportMaxAge)
+	if st = s.status(); st.Code != codePlaceLocked {
+		t.Errorf("at the age limit: code %q", st.Code)
+	}
+	*now = now.Add(time.Second)
+	if st = s.status(); st.Code != codePluginNotConnected || len(st.Clients) != 0 {
+		t.Errorf("stale report: %+v", st)
+	}
+
+	// The holder disconnected: the plugin says so, and nothing waits for the age limit.
+	statusReportLock(t, ts, "", "b", "Ada")
+	statusReportLock(t, ts, "", "b", "")
+	if st = s.status(); st.Code != codePluginNotConnected {
+		t.Errorf("after the lock was cleared: %+v", st)
+	}
+	// Clearing a lock nobody reported adds no client.
+	statusReportLock(t, ts, "", "never-seen", "")
+	if st = s.status(); len(st.Clients) != 0 {
+		t.Errorf("clients = %+v", st.Clients)
+	}
+
+	long := strings.Repeat("é", maxLockUserLen+20)
+	statusReportLock(t, ts, "", "b", long)
+	if got := s.status().Clients[0].LockedBy; len([]rune(got)) != maxLockUserLen {
+		t.Errorf("holder name is %d runes long", len([]rune(got)))
+	}
+}
+
+// A plugin that had been syncing and then lost the lock stops counting as
+// connected at once, and connecting again clears the report.
+func TestStatusLockReportFromAPluginThatWasSyncing(t *testing.T) {
+	serveSetLongPoll(t, time.Minute)
+	s := serveNewServer(t, defaultConfig())
+	ts := serveHTTP(t, s)
+
+	stop := statusStartPoll(t, ts, s, "a", s.queue.sessionID, 0, "")
+	if st := s.status(); !st.InSync || st.Code != "" {
+		t.Fatalf("syncing plugin: %+v", st)
+	}
+	stop()
+	statusReportLock(t, ts, "", "a", "Ada")
+	st := s.status()
+	if st.InSync || st.Clients[0].Connected || st.Code != codePlaceLocked {
+		t.Errorf("after losing the lock: %+v", st)
+	}
+
+	statusStartPoll(t, ts, s, "a", s.queue.sessionID, 0, "")
+	if st = s.status(); !st.InSync || st.Clients[0].LockedBy != "" {
+		t.Errorf("after connecting again: %+v", st)
+	}
+}
+
+// With the holder's own plugin on this serve (a second Studio window), the
+// window that is locked out changes nothing.
+func TestStatusLockedOutBesideTheHolder(t *testing.T) {
+	serveSetLongPoll(t, time.Minute)
+	s := serveNewServer(t, defaultConfig())
+	ts := serveHTTP(t, s)
+	statusStartPoll(t, ts, s, "holder", s.queue.sessionID, 0, "")
+	statusReportLock(t, ts, "", "second-window", "Ada")
+	st := s.status()
+	if !st.InSync || st.Code != "" || len(st.Clients) != 2 || st.Clients[1].LockedBy != "Ada" {
+		t.Errorf("status = %+v", st)
+	}
+}
+
+func TestStatusLockReportNeedsTheToken(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.Token = "tok"
+	s := serveNewServer(t, cfg)
+	ts := serveHTTP(t, s)
+	if code := statusReportLock(t, ts, "wrong", "b", "Ada"); code != http.StatusUnauthorized {
+		t.Errorf("wrong token: HTTP %d", code)
+	}
+	if st := s.status(); len(st.Clients) != 0 {
+		t.Errorf("a report without the token was kept: %+v", st.Clients)
+	}
+	if code := statusReportLock(t, ts, "tok", "b", "Ada"); code != http.StatusOK {
+		t.Errorf("right token: HTTP %d", code)
+	}
+}
+
+func TestStatusCommandSaysWhoHoldsTheLock(t *testing.T) {
+	statusResetWarnings(t)
+	s := serveNewServer(t, defaultConfig())
+	ts := serveHTTP(t, s)
+	out := statusCommandSetup(t, ts, "")
+	statusReportLock(t, ts, "", "b", "Ada")
+
+	if err := handleStatus(nil); !errors.Is(err, errNotInSync) {
+		t.Fatalf("err = %v", err)
+	}
+	for _, want := range []string{"locked by Ada", "once they disconnect", "Not synced"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, not := range []string{"no plugin connected", "last polled"} {
+		if strings.Contains(out.String(), not) {
+			t.Errorf("output has %q:\n%s", not, out)
+		}
+	}
+}

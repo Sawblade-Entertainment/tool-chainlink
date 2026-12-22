@@ -79,6 +79,44 @@ Only new or changed files are uploaded; IDs are kept in `assets.lock.json`. A ch
 
 Assets are owned by the `UserId` or `GroupId` in the `[Roblox]` section of `chain.toml`. Save an Open Cloud API key first with `chainlink login-cloud`; see [Configuration](../setup/configuration.md) for the permissions it needs.
 
+### Checking Your Credentials
+See what ChainLink would authenticate with, without opening `~/.chainlink/auth.toml`:
+```bash
+chainlink whoami             # asks Roblox whose the Open Cloud key is
+chainlink whoami --offline   # only says what is saved
+```
+
+It prints whether an Open Cloud API key is present and where it comes from (`--api-key`, `ROBLOX_API_KEY` or the key `login-cloud` saved), the key's name, the Roblox user it acts as, its scopes and when it expires, and which package registries have a saved token. It never prints a key or a token, in text or with `--json`. It exits 1 when nothing is saved at all, or when Roblox refuses the key (unknown, disabled, expired, or not allowed from your IP address); the result then carries the code `cloud-key-missing` or `cloud-key-rejected`.
+
+### Finding and Checking Sounds
+Search the Creator Store's audio from the terminal. It needs no API key:
+```bash
+chainlink audio search coin pickup --type sfx
+chainlink audio search boss battle --type music --min-seconds 60 --limit 10
+```
+
+By default the search covers only the catalogs Roblox licenses for use in any experience (Pro Sound Effects, APM Music, DistroKid, Monstercat and Symphonic). `--all` searches everything on the Creator Store, and `--creator <user id>` one uploader. Each result is an `rbxassetid://` ID with its title, length and catalog. Listen to a sound before you use it: the title is all the search knows about how it sounds.
+
+Then check that the sounds a project uses can load:
+```bash
+chainlink audio check                       # the whole project
+chainlink audio check 9125629454 client/    # IDs, files or folders
+```
+
+With no arguments it checks every `rbxassetid://` ID in the Luau of the synced folders, and every audio file in `assets.lock.json`. IDs of other kinds of asset (images, meshes) are skipped. Each sound gets a status:
+
+| Status | Meaning |
+| :--- | :--- |
+| `ok` | On the Creator Store, so any experience may play it (`public`), or an approved upload that your Open Cloud key's owner can read (`owned`) |
+| `empty` | The ID is `0`: a placeholder that plays nothing |
+| `private` | Not on the Creator Store, and your key can't read it: someone else's upload, which loads only if its owner shares it with the experience |
+| `moderated` | Your upload, but rejected or still in review by Roblox's moderation, or archived |
+| `unverified` | Not on the Creator Store, and no Open Cloud key is saved to look further (`chainlink login-cloud`) |
+| `not-audio` | An ID passed as an argument that is another kind of asset |
+| `error` | The lookup failed |
+
+It exits 1 if any sound is not `ok`. An `ok` means Roblox would serve the sound to the experience; it does not replace hearing it in a play test.
+
 ### Publishing a Place
 Publish a place file to the place set by `PlaceId` under `[Roblox]` in `chain.toml`:
 ```bash
@@ -119,6 +157,8 @@ chainlink skills chnlk chnlk-vide       # only the skills you name
 
 With `--project`, ChainLink also writes a short ChainLink section to the project's `AGENTS.md` (creating the file if needed) for coding agents that read `AGENTS.md`: where the skills are, how the Luau flavor differs, and to run `chainlink status --wait` before testing in Studio. The section sits between `<!-- chainlink:start -->` and `<!-- chainlink:end -->` and is replaced when you run the command again; the rest of the file is left alone.
 
+`--project` also makes the project's `CLAUDE.md` import `AGENTS.md`, because Claude Code reads `AGENTS.md` by itself only when the project has no `CLAUDE.md`, and older versions never do. A missing `CLAUDE.md` is created with the one line `@AGENTS.md`. An existing one that doesn't import `AGENTS.md` gets that line added at the top and is otherwise unchanged. One that already imports it (or is a link to `AGENTS.md`) is left as it is, so running the command again changes nothing. With `--json`, the result's `agents_file` and `claude_file` fields say what happened to each file: `created`, `added`, `updated` (`AGENTS.md` only), `up_to_date` or `left_alone`.
+
 The skills are built into the `chainlink` binary, so this works offline and installs the versions that match your ChainLink. A skill that is already installed and matches is left alone, and one that differs (because you edited it, or it came from another ChainLink version) is skipped; pass `--force` to replace it. After `chainlink update`, run `chainlink skills --force` to bring installed skills up to date.
 
 ChainLink v0.2.5 and v0.2.6 installed these skills under older names (`chainlink`, `blink`, `vide`, `roblox-*`, and `chainlink-model`, now `chnlk-blender`) along with `roblox-builder`, `roblox-combat` and `roblox-game-design`, which are no longer bundled. `chainlink skills` removes any of those it finds that are unchanged from what those versions installed, and keeps (and lists) ones you edited or linked, which you can delete yourself. `--path` takes the skills directory itself; if it names a `.claude` directory, the skills go in its `skills/` folder. Flags can use one or two dashes (`-project` or `--project`).
@@ -131,7 +171,7 @@ chainlink serve -p 8014   # listen on another port (also --port)
 ```
 `serve` listens on the `port` in `chainlink.json`, or 8013. `-p` overrides it for this run, for example to serve two projects at once; set the plugin's Server URL to match (`http://localhost:8014`), and pass the same `-p` to `chainlink status`.
 
-While a Studio is connected, the plugin locks the place to it so Team Create collaborators can't sync into the same place at once and overwrite each other. The lock is a `ChainLinkLock` attribute on `ServerStorage`, which Team Create shares with everyone in the place. Another Studio that tries to connect (including a second Studio window of your own) shows "Locked by <user>" and won't sync until the holder disconnects. The lock is refreshed every 10 seconds and released on Disconnect or when Studio closes; one left behind by a Studio that crashed is ignored after 30 seconds. If two people connect at the same moment, the earlier one keeps the lock and the other stops before syncing anything.
+While a Studio is connected, the plugin locks the place to it so Team Create collaborators can't sync into the same place at once and overwrite each other. The lock is a `ChainLinkLock` attribute on `ServerStorage`, which Team Create shares with everyone in the place. Another Studio that tries to connect (including a second Studio window of your own) shows "Locked by <user>" and won't sync until the holder disconnects. The lock is refreshed every 10 seconds and released on Disconnect or when Studio closes; one left behind by a Studio that crashed is ignored after 30 seconds. If two people connect at the same moment, the earlier one keeps the lock and the other stops before syncing anything. A plugin that is kept out tells your `chainlink serve` who holds the lock, so `chainlink status` says `locked by <user>` instead of `no plugin connected` (with `--json`, `code` is `place-locked` and the plugin's entry in `clients` has `lockedBy`).
 
 ### Checking
 Type-check and lint the project without opening Studio, for example before syncing a change or from a script or coding agent:
@@ -144,6 +184,21 @@ chainlink check --json           # the result as one line of JSON
 
 It uses the `luau-lsp` tool from `[Tools]`, or `JohnnyMorganz/luau-lsp@1.70.1` when there is none, and downloads Roblox's API types to `~/.chainlink/cache` once a week. A `.luaurc` in the project still sets its own language mode and aliases, and `.vscode/settings.json` is passed to luau-lsp. A project that was never checked in strict mode can report many errors at first; pass the files you changed to see only theirs.
 
+### Expanding a script
+`serve` and `build` change every script before Studio gets it: they add a three-line header (`--!strict`, `--!native`, `--!optimize 2`), put the helper for each [macro](../luau%20flavor/macros.md) the script assigns from on its first line, and wrap `*Service.luau` and `*Controller.luau` files as `local mod = {} ... return mod`. To see the result, or to find which line of your file a Studio error is about:
+```bash
+chainlink expand server/DataService.luau             # the script as Studio has it
+chainlink expand server/DataService.luau --line 12   # prints server/DataService.luau:9
+chainlink expand server/DataService.luau --json      # source, offset, macros, wrapped, ...
+```
+`expand` runs the transform `serve` and `build` run, with the project's settings (so `DisableBootstrap = true` shows no wrapper), and what it prints is what they send. Run it in the project folder. The script goes to stdout exactly as Studio gets it, and one line on stderr says where the script is in Studio and how its line numbers relate to the file's.
+
+`--line N` takes a line number from Studio's Output or a stack trace and prints `file:line` instead of the script. A line that is not in your file is named instead: `header` for the three lines added above it, `mod wrapper` for the `return mod` added after the last line of a Service or Controller. Studio line 4 is line 1 of your file, but the macro helpers and `local mod = {}` start that line, so `expand` adds a note when the script has them: a stack frame there named `use`, `new` or `asset` is the helper. A line past the end of the script is an error (exit 1): Studio has another version of the file.
+
+With `--json` the result has `file`, `instance` (the script's path in Studio, as a stack trace names it), `class`, `offset` (a Studio line is the file's line plus `offset`: 3, or 0 for a file that starts with `--!strict` and has nothing injected), `macros` (the helpers injected), `wrapped`, `lines` and `source`. With `--line` it also has `line`, with `studio`, `kind` (`source`, `header` or `mod_wrapper`), `file_line` and `location` for a `source` line, `injected` (`macro_helper`, `mod_wrapper`) when injected code shares that line, and `text`.
+
+The file must be a `.luau` or `.lua` script; anything else is a usage error (exit 2). A script that `serve` doesn't sync is an error too (exit 1) that says why: a helper script in `tools/`, for example, is never sent to Studio, so nothing is added to it, it has no macros and its line numbers are its own. For a script in an installed package (given by its path under `~/.chainlink/packages`), `expand` prints what `serve` sends and warns that `build` copies a package's scripts as they are.
+
 ### Scripts and agents
 
 Every command takes `--json` and `-h`, so a script or coding agent can drive ChainLink without scraping text:
@@ -155,7 +210,7 @@ chainlink install --dry-run --json # what would be downloaded, before `install -
 chainlink add Owner/Repo@v1.0.0 --tool --json
 ```
 
-With `--json` a command prints its result as one line of JSON on stdout, and status lines and warnings go to stderr. An error is printed to stderr as `{"error": "...", "usage": "..."}`. Commands never prompt in this mode: `install` needs `-y`, `login` needs `--token` and `login-cloud` takes the key from `--api-key` or stdin. Exit codes are 0 for success, 1 for failure (a failed `check` or an out-of-sync `status` too, with the result on stdout) and 2 for bad usage. Field names are stable; new fields may be added. `serve --json` and `ui --json` print one line (`url`, `port`) once they are listening and then keep running.
+With `--json` a command prints its result as one line of JSON on stdout, and status lines and warnings go to stderr. An error is printed to stderr as `{"error": "...", "usage": "...", "code": "..."}`, where `code` names the kind of failure and is never renamed: [Error codes](errors.md) lists them. Commands never prompt in this mode: `install` needs `-y`, `login` needs `--token` and `login-cloud` takes the key from `--api-key` or stdin. Exit codes are 0 for success, 1 for failure (a failed `check` or `audio check`, an out-of-sync `status` and a `whoami` with nothing usable too, with the result on stdout) and 2 for bad usage. Field names are stable; new fields may be added. `serve --json` and `ui --json` print one line (`url`, `port`) once they are listening and then keep running.
 
 ### Sync status
 Check whether Studio has applied every change `chainlink serve` has picked up, for example before a play test or from a script or coding agent:
@@ -165,7 +220,7 @@ chainlink status --wait          # wait until Studio has every change (up to --t
 chainlink status --json          # the same report as JSON
 chainlink status -p 8014         # ask a serve started with -p 8014
 ```
-It reports whether serve is running, which ChainLink plugins are connected and how many changes each has not applied yet, sync errors the plugin hit, and serve's recent warnings (such as a change that needs a serve restart). It exits 0 only when nothing is waiting in serve and every connected plugin has applied every change. Plugins installed before this command can't report sync errors; run `chainlink self-install` and restart Studio to update yours.
+It reports whether serve is running, which ChainLink plugins are connected and how many changes each has not applied yet, sync errors the plugin hit, and serve's recent warnings (such as a change that needs a serve restart). It exits 0 only when nothing is waiting in serve and every connected plugin has applied every change. Plugins installed before this command can't report sync errors, and older ones don't report a place lock either; run `chainlink self-install` and restart Studio to update yours.
 
 ### Dashboard
 Open a dashboard of your setup and the current project in your browser:

@@ -52,6 +52,34 @@ IDs used by the commands that talk to Roblox Open Cloud.
   GroupId = 987654
 ```
 
+## The `chain.lock` File
+
+`chainlink install` writes `chain.lock` next to `chain.toml`. It records the SHA-256 of the file each package and tool was installed from. A tool has one entry per platform that has installed it, with the release tag and the asset's name. Commit this file, and don't edit it by hand.
+
+```toml
+version = 1
+
+[packages."vibeonline/razorinput@0.1.0"]
+url = "https://api.wally.run/v1/package-contents/vibeonline/razorinput/0.1.0"
+sha256 = "<64 hex digits>"
+
+[tools."Kampfkarren/selene@0.32.0"]
+tag = "0.32.0"
+
+[tools."Kampfkarren/selene@0.32.0".assets.darwin-arm64]
+name = "selene-0.32.0-macos.zip"
+sha256 = "<64 hex digits>"
+```
+
+- **The first install of a version is trusted** and pinned. On a platform nobody has installed on yet, the tool's asset for that platform is pinned the same way.
+- **Every later download is checked** against the lock before it is unpacked, by `install`, by the tool proxy's automatic install and by `check`. If the hash differs, nothing is installed and the command fails (exit 1) with an error that names both hashes; with `--json` its `code` is `verification-failed`. Where GitHub reports a digest for a release asset, the download is checked against that too.
+- **Cached copies are checked as well.** ChainLink remembers the hash of the file each copy in `~/.chainlink` was installed from. `install` downloads a copy again, and checks it, when that hash is not the pinned one or was never recorded. The second case is every copy installed by a ChainLink from before `chain.lock`, so the first `install` after updating downloads those again once; if it can't reach the network it warns and keeps the copy, unpinned.
+- **`chainlink install --repin`** is for a file that was replaced upstream on purpose: it downloads every tool and package again and pins what it gets, replacing this platform's pins. Review the change to `chain.lock` before committing it.
+- **`chainlink install --dry-run --json`** lists every item under `items` with `pinned` (the lock has a hash for it on this platform), `cached` and `verified` (the cached copy is known to be the pinned file).
+- `chainlink add` and `chainlink remove` drop the pins of what `chain.toml` no longer lists. `add` does not download, so a new item is pinned by the next `install`.
+
+[Trust](../trust.md) says what the lock file does and does not defend against.
+
 ## Asset Lock File
 
 `chainlink assets` records every uploaded file in `assets.lock.json`, mapping its path under `assets/` to its asset ID, a hash of its content and the asset type it was uploaded as. A file is uploaded again only when its content or its asset type changes (for example an animation in `assets/animations/` that an older version uploaded as a Model), and entries for deleted files are dropped. Commit this file so everyone on the project shares the same IDs.
@@ -94,3 +122,5 @@ The key is taken from, in order:
 1. the `--api-key` flag,
 2. the `ROBLOX_API_KEY` environment variable (handy in CI),
 3. `auth.toml`, saved by `chainlink login-cloud`.
+
+To see which of these is in effect, and whose key it is, run `chainlink whoami` instead of opening `auth.toml`. It asks Roblox about the key and prints its name, the user it acts as, its scopes and its expiry, and never the key.

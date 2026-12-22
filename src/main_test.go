@@ -589,6 +589,12 @@ func cliDeviceServer(t *testing.T, responses []string) (*httptest.Server, *int) 
 				http.Error(w, "bad request", http.StatusBadRequest)
 				return
 			}
+			// GitHub takes any other grant type for the web flow, which needs a
+			// client secret, and answers as it does for a bad client.
+			if body["grant_type"] != "urn:ietf:params:oauth:grant-type:device_code" {
+				io.WriteString(w, `{"error":"incorrect_client_credentials"}`)
+				return
+			}
 			mu.Lock()
 			i := polls
 			polls++

@@ -33,6 +33,9 @@ type GitHubRelease struct {
 type GitHubAsset struct {
 	Name               string `json:"name"`
 	BrowserDownloadURL string `json:"browser_download_url"`
+	// Digest is "sha256:<hex>", computed by GitHub when the asset was
+	// uploaded. Assets uploaded before mid-2025 have none.
+	Digest string `json:"digest,omitempty"`
 }
 
 // These are package variables so tests can point installs at an httptest
@@ -97,14 +100,14 @@ func validPathComponent(s string) bool {
 func parseToolSpec(spec string) (toolSpec, error) {
 	parts := strings.Split(spec, "@")
 	if len(parts) != 2 {
-		return toolSpec{}, fmt.Errorf("invalid tool format: %s. Expected format 'owner/repo@tag'", spec)
+		return toolSpec{}, codedf(codeInvalidSpec, "invalid tool format: %s. Expected format 'owner/repo@tag'", spec)
 	}
 	repoParts := strings.Split(parts[0], "/")
 	if len(repoParts) != 2 || !validPathComponent(repoParts[0]) || !validPathComponent(repoParts[1]) {
-		return toolSpec{}, fmt.Errorf("invalid tool repo: %s. Expected format 'owner/repo@tag'", spec)
+		return toolSpec{}, codedf(codeInvalidSpec, "invalid tool repo: %s. Expected format 'owner/repo@tag'", spec)
 	}
 	if !validPathComponent(parts[1]) {
-		return toolSpec{}, fmt.Errorf("invalid tool tag in %s", spec)
+		return toolSpec{}, codedf(codeInvalidSpec, "invalid tool tag in %s", spec)
 	}
 	return toolSpec{Repo: parts[0], Name: repoParts[1], Tag: parts[1]}, nil
 }
@@ -156,7 +159,16 @@ func InstallTool(toolName, spec string) error {
 // written in the spec even when the release was found under 'v'+tag, so the
 // tool proxy finds it right after an auto-install. toolName only names the
 // ~/.chainlink/bin symlink.
+//
+// The download is checked against chain.lock in the current folder, if that
+// pins the tool, and against the digest GitHub reports for the asset.
 func InstallToolDir(toolName, spec string) (string, error) {
+	return installToolDir(toolName, spec, &downloadPin{})
+}
+
+// installToolDir is InstallToolDir with a say in what is downloaded and
+// checked: see downloadPin.
+func installToolDir(toolName, spec string, pin *downloadPin) (string, error) {
 	s, err := parseToolSpec(spec)
 	if err != nil {
 		return "", err
@@ -171,23 +183,26 @@ func InstallToolDir(toolName, spec string) (string, error) {
 	}
 
 	// Check if the tool is already installed (as-is or with 'v' prefix)
-	if dir, ok := installedToolDir(home, s, toolName); ok {
+	if dir, ok := installedToolDir(home, s, toolName); ok && !pin.Refetch {
 		status("Cached", sgrBlue, "%s", spec)
 		if err := linkTool(home, toolName); err != nil {
 			warnf("%v", err)
 		}
 		return dir, nil
 	}
+	if err := pin.load("tool", spec); err != nil {
+		return "", err
+	}
 
-	release, tag, err := fetchRelease(s.Repo, s.Tag)
+	release, tag, err := fetchRelease(s.Repo, pin.releaseTag(s.Tag))
 	if err != nil {
 		return "", err
 	}
 	if len(release.Assets) == 0 {
-		return "", fmt.Errorf("no assets found for release %s", tag)
+		return "", codedf(codeNoPlatformAsset, "no assets found for release %s", tag)
 	}
 
-	asset, err := selectAsset(release.Assets, runtime.GOOS, runtime.GOARCH)
+	asset, err := pin.selectAsset(release.Assets)
 	if err != nil {
 		return "", fmt.Errorf("%s/%s: %w", s.Repo, tag, err)
 	}
@@ -207,6 +222,10 @@ func InstallToolDir(toolName, spec string) (string, error) {
 	status("Downloading", sgrCyan, "%s %s", spec, dim(asset.Name))
 	if err := downloadFile(asset.BrowserDownloadURL, destPath); err != nil {
 		return "", fmt.Errorf("failed to download asset: %w", err)
+	}
+	// Checked before anything is unpacked.
+	if err := pin.verify(destPath, spec, asset); err != nil {
+		return "", err
 	}
 
 	contents := filepath.Join(staging, "contents")
@@ -237,9 +256,12 @@ func InstallToolDir(toolName, spec string) (string, error) {
 	}
 
 	binDir := filepath.Join(home, ".chainlink", "tools", s.Name, s.Tag)
-	if err := moveIntoPlace(contents, binDir); err != nil {
+	if err := placeInstall(contents, binDir, staging, pin.Refetch); err != nil {
 		return "", err
 	}
+	pin.installed(home, binDir, installReceipt{
+		Spec: spec, Platform: lockPlatform(), Tag: tag, Asset: asset.Name, URL: asset.BrowserDownloadURL,
+	})
 	status("Installed", sgrGreen, "%s %s", spec, dim(binDir))
 
 	return binDir, linkTool(home, toolName)
@@ -276,15 +298,15 @@ func getReleaseFrom(client *http.Client, apiURL string) (*GitHubRelease, int, er
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, 0, fmt.Errorf("failed to fetch release info: %w", err)
+		return nil, 0, codedf(codeNetworkError, "failed to fetch release info: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-			return nil, resp.StatusCode, fmt.Errorf("github API returned status: %s (rate limited? set GITHUB_TOKEN)", resp.Status)
+			return nil, resp.StatusCode, codedf(codeRateLimited, "github API returned status: %s (rate limited? set GITHUB_TOKEN)", resp.Status)
 		}
-		return nil, resp.StatusCode, fmt.Errorf("github API returned status: %s", resp.Status)
+		return nil, resp.StatusCode, codedf(downloadStatusCode(resp.StatusCode), "github API returned status: %s", resp.Status)
 	}
 
 	var release GitHubRelease
@@ -387,7 +409,7 @@ func selectAsset(assets []GitHubAsset, goos, goarch string) (*GitHubAsset, error
 	case cross >= 0:
 		return &assets[cross], nil
 	}
-	return nil, fmt.Errorf("no suitable asset found for %s/%s", goos, goarch)
+	return nil, codedf(codeNoPlatformAsset, "no suitable asset found for %s/%s", goos, goarch)
 }
 
 func hasAnySuffix(s string, suffixes []string) bool {
@@ -899,12 +921,12 @@ func downloadFile(url, dest string) error {
 func downloadRequest(req *http.Request, dest string) (err error) {
 	resp, err := installHTTPClient.Do(req)
 	if err != nil {
-		return err
+		return withCode(codeNetworkError, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("bad status: %s", resp.Status)
+		return codedf(downloadStatusCode(resp.StatusCode), "bad status: %s", resp.Status)
 	}
 
 	out, err := os.Create(dest)

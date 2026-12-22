@@ -52,7 +52,7 @@ ChainLink checks GitHub for a newer release at most once a day and, when one is 
 chainlink update
 ```
 
-This downloads the latest release for your platform into `~/.chainlink/bin`, refreshes the Studio plugin, and downloads the Lune release that ChainLink release was built with (already up to date, it still downloads Lune if it's missing). Use `chainlink update --check` to only see whether an update is available, and `chainlink version` to see what you're running.
+This downloads the latest release for your platform into `~/.chainlink/bin`, checks it against the release's `SHA256SUMS` file before installing it (see [Trust](../trust.md); a release from before that file was published installs with a warning), refreshes the Studio plugin, and downloads the Lune release that ChainLink release was built with (already up to date, it still downloads Lune if it's missing). Use `chainlink update --check` to only see whether an update is available, and `chainlink version` to see what you're running.
 
 The check is skipped in CI, when output isn't a terminal, and for builds made from source. Set `CHAINLINK_NO_UPDATE_CHECK=1` to turn it off.
 

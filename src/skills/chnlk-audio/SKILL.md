@@ -1,6 +1,6 @@
 ---
 name: chnlk-audio
-description: Roblox audio guidance for ChainLink projects. Use when the user adds or reviews sound effects, music, ambience, UI sounds, SoundGroups and mixing, 3D/positional sound and RollOff, the newer Audio API (AudioPlayer, AudioEmitter, AudioListener, AudioDeviceOutput, Wire), ducking or crossfades, volume sliders/settings, preloading sounds, or uploading audio and fixing sounds that don't play (asset permissions). Covers Sound vs Audio API, client vs server playback, pooling and cleanup, and mobile/accessibility rules.
+description: Roblox audio guidance for ChainLink projects. Use when the user adds or reviews sound effects, music, ambience, UI sounds, finding sounds in Roblox's licensed catalogs (`chainlink audio search`), checking that sound IDs load (`chainlink audio check`), SoundGroups and mixing, 3D/positional sound and RollOff, the newer Audio API (AudioPlayer, AudioEmitter, AudioListener, AudioDeviceOutput, Wire), ducking or crossfades, volume sliders/settings, preloading sounds, or uploading audio and fixing sounds that don't play (asset permissions). Covers Sound vs Audio API, client vs server playback, pooling and cleanup, and mobile/accessibility rules.
 ---
 
 # Roblox Audio
@@ -149,13 +149,62 @@ end
 - **Ducking**: lower Music when dialogue or a big cue plays. Simple version: tween `Master.Music.Volume` down ~50% and back. Automatic version: a `CompressorSoundEffect` on the Music group with `SideChain` set to the Voice group (verify against the Creator Hub docs for current behavior).
 - Respect the player's music slider: duck relative to their setting, never above it.
 
-## 8. Uploading and permissions
+## 8. Getting sounds: search, upload, check
+
+A sound comes from one of two places: Roblox's licensed catalogs, or a file the project uploads. Pick each sound when the feature that plays it is written. A table of IDs left at `0` "for later" is silence that nobody hears until the end.
+
+**Search the licensed catalogs** from the terminal, with no API key:
+
+```bash
+chainlink audio search coin pickup --type sfx --max-seconds 2 --json
+chainlink audio search boss battle --type music --min-seconds 60 --limit 10 --json
+```
+
+- By default it searches only the catalogs Roblox licenses for any experience (Pro Sound Effects, APM Music, DistroKid, Monstercat, Symphonic): those IDs load everywhere with no permission to grant. `--all` adds every user upload on the Creator Store; those are public too, but check the title and description for ripped or credited-elsewhere material before using one.
+- `results` holds `asset` (`"rbxassetid://<id>"`, what `SoundId` takes), `title`, `seconds` (0 means under a second), `type`, `category`, `creator`. Search words match titles and tags, so try the thing itself ("coin", "sword swing", "door creak") before a mood. One or two words find more than five.
+- The search can't hear. Pick two or three candidates, and listen in Studio (below) or ask the user to, before settling on one.
+- A licensed ID is the one case where a hard-coded `"rbxassetid://..."` is right. Keep them in one module (a `shared/Sounds.luau` table of name to ID) so `audio check` and people find them in one place.
+- From Luau, `AssetService:SearchAudioAsync(AudioSearchParams)` searches the catalog too (wrap it in `pcall`: its request limit is low). Use the CLI to pick sounds while building; the engine call is for a game that needs its own in-experience music picker.
+
+**Upload the project's own files:**
 
 - Put files in `assets/` (`.mp3 .ogg .wav .flac`) and reference them with `asset "sfx/hit.ogg"`. Ask before running `chainlink assets` (run `--dry-run` first).
 - **Audio only plays if the experience is allowed to use it.** It must be owned by the same user or group that owns the experience, or explicitly shared with it. Make sure `[Roblox] UserId`/`GroupId` in `chain.toml` matches the place owner, or uploads will succeed and then play silently.
-- "Sound is silent live but fine in my Studio" → check permissions first, then `SoundGroup` volume, then `RespectFilteringEnabled` (played on the wrong side).
+- "Sound is silent live but fine in my Studio" → run `chainlink audio check` first (permissions, moderation, an ID left at 0), then `SoundGroup` volume, then `RespectFilteringEnabled` (played on the wrong side).
 - New audio goes through moderation; a freshly uploaded id may not play for a short while.
 - Trim silence from the start of SFX files, normalize loudness across a set, and prefer `.ogg` for size.
+
+**Check that every ID loads** before calling audio work done:
+
+```bash
+chainlink audio check --json     # every rbxassetid:// in the synced Luau, plus the audio in assets.lock.json
+chainlink audio check 9125629454 shared/Sounds.luau --json
+```
+
+| `status` | What it means | Do |
+|---|---|---|
+| `ok` | `access: "public"` (on the Creator Store, plays anywhere) or `"owned"` (an approved upload the Open Cloud key's owner can read) | Nothing. A `problem` on an `ok` entry says its owner differs from `[Roblox]` in `chain.toml` |
+| `empty` | The ID is 0 | Search for a sound or add a file |
+| `private` | Someone else's upload that isn't public | Replace it; it is silent in this experience |
+| `moderated` | The project's upload was rejected, is still in review, or is archived | Wait and check again, or replace the file |
+| `unverified` | Not public, and no Open Cloud key to look further | Ask the user to run `chainlink login-cloud`, then check again |
+| `not-audio` | An ID passed as an argument is an image, mesh or other asset | Fix the ID |
+
+It exits 1 (`code: "audio-check-failed"`) if any sound is not `ok`. IDs of other asset types found in the source are skipped and counted in `skipped`. It only sees IDs written as `"rbxassetid://<digits>"` in Luau: a bare number, or an ID built at run time, is invisible to it.
+
+`ok` means Roblox would serve the sound, not that it is the right sound. To hear the load for real, run this in a play test (Studio MCP, `Client` context) and read the output:
+
+```lua
+local ContentProvider = game:GetService("ContentProvider")
+local sounds = {}
+for _, d in game:GetDescendants() do
+	if d:IsA("Sound") and d.SoundId ~= "" then table.insert(sounds, d) end
+end
+ContentProvider:PreloadAsync(sounds, function(id, status)
+	if status ~= Enum.AssetFetchStatus.Success then warn("FAIL", id, status) end
+end)
+print("checked", #sounds, "sounds")
+```
 
 ## 9. Mobile and accessibility
 
@@ -176,5 +225,5 @@ end
 2. Played on the right side (client for local/UI/responsiveness, Blink event for world sounds)?
 3. Ad-hoc sounds destroyed on `Ended`; looping sounds tied to an owner's cleanup?
 4. 3D sounds parented to parts/attachments with sensible `RollOffMaxDistance`; 2D sounds not parented to world geometry?
-5. Asset owned by / shared with the experience owner; ids from `asset`, not hardcoded?
+5. No sound ID left at 0, and `chainlink audio check` passes? Project files referenced with `asset`; hard-coded ids only for licensed catalog sounds, kept in one module?
 6. Critical cues duplicated visually; music crossfades and ducks instead of hard-cutting?

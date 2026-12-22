@@ -127,11 +127,14 @@ func commands() []command {
 		{name: "ui", summary: "Open a dashboard in the browser to check and fix your setup and run project commands", context: "running the UI", early: true, run: handleUI},
 		{name: "build", summary: "Build a place (.rbxl/.rbxlx) or src/ as a model (.rbxm/.rbxmx)", context: "building", run: runBuild},
 		{name: "sourcemap", summary: "Print or write the project's sourcemap (what luau-lsp reads)", context: "generating sourcemap", run: runSourcemap},
+		{name: "expand", summary: "Print a script as serve and build send it to Studio (header, macro helpers, mod wrapper), or map a Studio line number to the file's (exit 1 for a script that is not synced)", context: "expanding", run: runExpand},
 		{name: "login", summary: "Authenticate with a package registry", context: "logging in", run: handleLogin},
 		{name: "login-cloud", summary: "Save a Roblox Open Cloud API key for assets and publish-place", context: "logging in to Open Cloud", run: handleLoginCloud},
+		{name: "whoami", summary: "Show which credentials are saved and whose the Open Cloud key is, without printing them (exit 1 if none, or if Roblox refuses the key)", context: "checking credentials", run: handleWhoami},
 		{name: "publish", summary: "Publish this project as a package", context: "publishing", run: handlePublish},
 		{name: "publish-place", summary: "Publish a place file (or a build of this project) to Roblox", context: "publishing place", run: handlePublishPlace},
 		{name: "assets", summary: "Upload new or changed files in assets/ to Roblox", context: "syncing assets", run: handleAssets},
+		{name: "audio", summary: "Search the Creator Store for sounds any experience may play, or check that the project's sound IDs load (check: exit 1 if one would not)", context: "audio", run: handleAudio},
 		{name: "self-install", summary: "Install chainlink to ~/.chainlink/bin, add it to PATH, and install the Studio plugin", context: "installing globally", run: runGlobal},
 		{name: "skills", summary: "Install the Claude Code skills bundled with chainlink", context: "installing skills", run: handleSkills},
 		{name: "update", summary: "Update chainlink to the latest release from GitHub", context: "updating", run: handleUpdate},
@@ -191,7 +194,7 @@ func sourcemapOutput(args []string) string {
 // usageCommands is the command list shown by "chainlink help".
 var usageCommands = [][2]string{
 	{"init", "Create chain.toml and empty client/ and server/ folders"},
-	{"install [-y] [--dry-run]", "Install the tools and packages in chain.toml (-y: don't ask; --dry-run: list what would be downloaded)"},
+	{"install [-y] [--dry-run] [--repin]", "Install the tools and packages in chain.toml, checked against chain.lock (-y: don't ask; --dry-run: list what would be downloaded; --repin: download everything again and pin it)"},
 	{"add <spec> [--tool|--package]", "Add a tool (owner/repo@tag) or package (scope/name@version)"},
 	{"remove <name>", "Remove a tool or package from chain.toml"},
 	{"serve [-p <port>]", "Start the live-sync server for the Studio plugin (-p: listen on another port than chainlink.json's)"},
@@ -200,13 +203,16 @@ var usageCommands = [][2]string{
 	{"ui [--port <n>] [--no-open]", "Open a dashboard in the browser to check and fix your setup and run project commands"},
 	{"build <output>", "Build a place (.rbxl/.rbxlx) or src/ as a model (.rbxm/.rbxmx)"},
 	{"sourcemap [-o <file>]", "Print or write the project's sourcemap (what luau-lsp reads)"},
+	{"expand <file> [--line <n>]", "Print a script as serve and build send it to Studio (header, macro helpers, mod wrapper; --line: map a Studio line number to the file's; exit 1 for a script that is not synced)"},
 	{"login", "Authenticate with a package registry"},
 	{"login-cloud [--api-key <key>]", "Save a Roblox Open Cloud API key for assets and publish-place"},
+	{"whoami [--offline]", "Show which credentials are saved and whose the Open Cloud key is, without printing them (exit 1 if none, or if Roblox refuses the key; --offline: don't ask Roblox)"},
 	{"publish", "Publish this project as a package"},
 	{"publish-place [file] [--draft]", "Publish a place file (or a build of this project) to Roblox"},
 	{"assets [--dry-run]", "Upload new or changed files in assets/ to Roblox"},
+	{"audio search <words> | check [ids]", "Search Roblox's licensed sound catalogs (--type sfx|music, --min-seconds, --max-seconds, --limit; --all: the whole Creator Store), or check that every rbxassetid:// in the project's Luau and every uploaded audio file loads (exit 1 if one would not; or pass IDs or files)"},
 	{"self-install", "Install chainlink to ~/.chainlink/bin, add it to PATH, and install the Studio plugin"},
-	{"skills [names] [--project]", "Install the Claude Code skills bundled with chainlink to ~/.claude/skills (--project: ./.claude/skills, --path <dir>, --force)"},
+	{"skills [names] [--project]", "Install the Claude Code skills bundled with chainlink to ~/.claude/skills (--project: ./.claude/skills, plus a ChainLink section in ./AGENTS.md that ./CLAUDE.md imports; --path <dir>, --force)"},
 	{"update [--check]", "Update chainlink to the latest release from GitHub"},
 	{"version", "Show the chainlink version"},
 	{"help [command]", "Show this help, or a command's usage and flags"},
@@ -270,7 +276,7 @@ func handleInit() error {
 
 	// 2. Create chain.toml
 	if _, err := os.Stat("chain.toml"); err == nil {
-		return fmt.Errorf("chain.toml already exists")
+		return codedf(codeAlreadyAProject, "chain.toml already exists")
 	}
 
 	status("Creating", sgrCyan, "chain.toml")
@@ -343,7 +349,7 @@ func configTable(raw map[string]any, name string, create bool) (map[string]any, 
 	}
 	t, ok := raw[key].(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("%s in chain.toml must be a table", key)
+		return nil, codedf(codeInvalidChainToml, "%s in chain.toml must be a table", key)
 	}
 	return t, nil
 }
@@ -358,7 +364,7 @@ type removeResult struct {
 func handleRemove(name string) error {
 	raw, err := loadRawConfig("chain.toml")
 	if err != nil {
-		return fmt.Errorf("could not find chain.toml: %w", err)
+		return fmt.Errorf("could not find chain.toml: %w", chainTomlError(err))
 	}
 
 	// Check tools first, then packages (case-insensitive)
@@ -373,6 +379,7 @@ func handleRemove(name string) error {
 				if err := writeConfig(raw); err != nil {
 					return err
 				}
+				syncLockFile()
 				spec, _ := v.(string)
 				status("Removed", sgrGreen, "%s %s", k, dim("("+section.kind+")"))
 				return emitResult(removeResult{Name: k, Kind: section.kind, Spec: spec})
@@ -418,10 +425,10 @@ func handleAdd(args []string) error {
 	if isTool {
 		section = "Tools"
 		if err != nil {
-			return fmt.Errorf("invalid tool spec. Expected format 'owner/repo@tag'")
+			return codedf(codeInvalidSpec, "invalid tool spec. Expected format 'owner/repo@tag'")
 		}
 	} else if err != nil {
-		return fmt.Errorf("invalid package spec. Expected format 'scope/name@version'")
+		return codedf(codeInvalidSpec, "invalid package spec. Expected format 'scope/name@version'")
 	}
 
 	raw, err := loadRawConfig("chain.toml")
@@ -429,7 +436,7 @@ func handleAdd(args []string) error {
 		// Create new config if not exists
 		raw = map[string]any{"Tools": map[string]any{}, "Packages": map[string]any{}}
 	} else if err != nil {
-		return fmt.Errorf("failed to parse chain.toml: %w", err)
+		return codedf(codeInvalidChainToml, "failed to parse chain.toml: %w", err)
 	}
 
 	table, err := configTable(raw, section, true)
@@ -441,6 +448,7 @@ func handleAdd(args []string) error {
 	if err := writeConfig(raw); err != nil {
 		return err
 	}
+	syncLockFile()
 	kind := "package"
 	if isTool {
 		kind = "tool"
@@ -513,11 +521,11 @@ func confirmDownloads(pending []pendingDownload, assumeYes bool) error {
 	}
 	ok, err := confirm(fmt.Sprintf("Download %d item(s)?", len(pending)))
 	if errors.Is(err, errNotInteractive) {
-		return &usageError{
+		return withCode(codeConfirmationRequired, &usageError{
 			msg:   fmt.Sprintf("%v; re-run with 'chainlink install -y' to download %d item(s) without asking ('--dry-run' lists them)", err, len(pending)),
 			usage: installUsage,
 			cause: err,
-		}
+		})
 	} else if err != nil {
 		return err
 	}
@@ -528,7 +536,7 @@ func confirmDownloads(pending []pendingDownload, assumeYes bool) error {
 }
 
 // installUsage is the usage line of `chainlink install`.
-const installUsage = "chainlink install [--yes] [--dry-run]"
+const installUsage = "chainlink install [--yes] [--dry-run] [--repin]"
 
 // installResult is what `chainlink install --json` prints.
 type installResult struct {
@@ -538,34 +546,47 @@ type installResult struct {
 	Downloads []pendingDownload `json:"downloads"`
 	Packages  int               `json:"packages"` // in chain.toml
 	Tools     int               `json:"tools"`    // in chain.toml
+	// Items is every tool and package in chain.toml, with whether chain.lock
+	// pins it: as things are with --dry-run, otherwise after installing.
+	Items  []installItem `json:"items"`
+	Pinned int           `json:"pinned"` // how many of Items chain.lock pins
 }
 
-// parseInstallArgs reads `chainlink install [-y] [--dry-run]`.
-func parseInstallArgs(args []string) (assumeYes, dryRun bool, err error) {
-	f := newFlags("install", "[--yes] [--dry-run]")
-	f.BoolVar(&assumeYes, "yes", false, "download without asking")
-	f.BoolVar(&assumeYes, "y", false, "download without asking")
-	f.BoolVar(&dryRun, "dry-run", false, "list what would be downloaded without downloading")
+// installOptions are the flags of `chainlink install`.
+type installOptions struct {
+	Yes    bool // download without asking
+	DryRun bool // list what would be downloaded
+	Repin  bool // download everything again and pin what arrives
+}
+
+// parseInstallArgs reads `chainlink install [-y] [--dry-run] [--repin]`.
+func parseInstallArgs(args []string) (opts installOptions, err error) {
+	f := newFlags("install", "[--yes] [--dry-run] [--repin]")
+	f.BoolVar(&opts.Yes, "yes", false, "download without asking")
+	f.BoolVar(&opts.Yes, "y", false, "download without asking")
+	f.BoolVar(&opts.DryRun, "dry-run", false, "list what would be downloaded without downloading")
+	f.BoolVar(&opts.Repin, "repin", false, "download everything again and pin it in chain.lock, replacing the pins there")
 	if err := f.Parse(args); err != nil {
-		return false, false, err
+		return installOptions{}, err
 	}
-	return assumeYes, dryRun, f.NoArgs()
+	return opts, f.NoArgs()
 }
 
 func handleInstall(args []string) error {
-	yes, dryRun, err := parseInstallArgs(args)
+	opts, err := parseInstallArgs(args)
 	if err != nil {
 		return err
 	}
-	return installProject(yes, dryRun)
+	return installProject(opts)
 }
 
-func installAll(assumeYes bool) error { return installProject(assumeYes, false) }
+func installAll(assumeYes bool) error { return installProject(installOptions{Yes: assumeYes}) }
 
-func installProject(assumeYes, dryRun bool) error {
+func installProject(opts installOptions) error {
+	assumeYes, dryRun := opts.Yes, opts.DryRun
 	var config ChainLinkConfig
 	if _, err := toml.DecodeFile("chain.toml", &config); err != nil {
-		return fmt.Errorf("could not find chain.toml: %w", err)
+		return fmt.Errorf("could not find chain.toml: %w", chainTomlError(err))
 	}
 
 	home, err := os.UserHomeDir()
@@ -576,21 +597,34 @@ func installProject(assumeYes, dryRun bool) error {
 	if err != nil {
 		return err
 	}
+	lock, err := readLockFile(lockFileName)
+	if err != nil {
+		return err
+	}
+	items := lockItems(config, home, lock)
 	res := installResult{
 		DryRun:    dryRun,
 		Downloads: append([]pendingDownload{}, pending...),
 		Packages:  len(config.Packages),
 		Tools:     len(config.Tools),
+		Items:     append([]installItem{}, items...),
+		Pinned:    countPinned(items),
 	}
 	if dryRun {
 		for _, p := range pending {
 			status("Would download", sgrCyan, "%s %s %s", p.Kind, p.Spec, dim("from "+p.Source))
 		}
-		status("Finished", sgrGreen, "%d to download, %d package(s) and %d tool(s) in chain.toml",
-			len(pending), res.Packages, res.Tools)
+		reportLockPlan(items, opts.Repin)
+		status("Finished", sgrGreen, "%d to download, %d package(s) and %d tool(s) in chain.toml, %d pinned in %s",
+			len(pending), res.Packages, res.Tools, res.Pinned, lockFileName)
 		return emitResult(res)
 	}
 	if err := confirmDownloads(pending, assumeYes); err != nil {
+		return err
+	}
+	// Cached copies nothing is known about are downloaded again and checked;
+	// what is missing is downloaded, and checked against chain.lock, below.
+	if err := verifyCachedItems(items, opts.Repin); err != nil {
 		return err
 	}
 
@@ -600,8 +634,16 @@ func installProject(assumeYes, dryRun bool) error {
 	if err := InstallToolList(config.Tools); err != nil {
 		return fmt.Errorf("tool installation failed: %w", err)
 	}
+	if res.Items, err = lockAfterInstall(config, home, opts.Repin); err != nil {
+		return err
+	}
+	res.Pinned = countPinned(res.Items)
 
-	status("Finished", sgrGreen, "%d package(s) and %d tool(s) ready", len(config.Packages), len(config.Tools))
+	status("Finished", sgrGreen, "%d package(s) and %d tool(s) ready, %d pinned in %s",
+		len(config.Packages), len(config.Tools), res.Pinned, lockFileName)
+	if n := len(res.Items) - res.Pinned; n > 0 {
+		hintf("%d item(s) could not be pinned (see the warnings above); 'chainlink install' tries again.", n)
+	}
 	return emitResult(res)
 }
 
@@ -897,7 +939,7 @@ func fetchIndexConfig(registry string) (*IndexConfig, error) {
 func fetchIndexConfigFrom(client *http.Client, rawURL string) (*IndexConfig, error) {
 	resp, err := client.Get(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch registry config: %w", err)
+		return nil, codedf(codeNetworkError, "failed to fetch registry config: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -982,7 +1024,8 @@ func handleLogin(args []string) error {
 		if jsonMode {
 			// The device flow needs a person at a browser, and would hold the
 			// command until the code expires.
-			return fs.Usagef("%s logs in through GitHub in a browser; pass --token <token>, or ask the user to run 'chainlink login'", cfg.API)
+			return withCode(codeRegistryTokenMissing,
+				fs.Usagef("%s logs in through GitHub in a browser; pass --token <token>, or ask the user to run 'chainlink login'", cfg.API))
 		}
 		if err := promptGithubAuth(cfg.API, cfg.GithubOAuthID); err != nil {
 			return err
@@ -995,7 +1038,7 @@ func promptAPIKey(api string) error {
 	fmt.Fprintf(promptOut(), "The package registry requires an API key to publish to %s.\n", bold(api))
 	key, err := readAPIKey("Enter an API key:")
 	if err != nil {
-		return err
+		return withCode(codeRegistryTokenMissing, err)
 	}
 	if err := setToken(api, key); err != nil {
 		return err
@@ -1128,7 +1171,7 @@ func (g githubDeviceFlow) run(api, clientID string) error {
 		err := postJSON(g.client, g.tokenURL, map[string]string{
 			"client_id":   clientID,
 			"device_code": dc.DeviceCode,
-			"grant_type":  "urn:ietf:params:oauth:grant-type:device-code",
+			"grant_type":  "urn:ietf:params:oauth:grant-type:device_code",
 		}, &tr)
 		if err != nil {
 			return fmt.Errorf("failed to poll for access token: %w", err)
@@ -1314,11 +1357,11 @@ func handlePublish(args []string) error {
 
 	var config ChainLinkConfig
 	if _, err := toml.DecodeFile("chain.toml", &config); err != nil {
-		return fmt.Errorf("could not find chain.toml: %w", err)
+		return fmt.Errorf("could not find chain.toml: %w", chainTomlError(err))
 	}
 
 	if config.Package.Name == "" || config.Package.Version == "" {
-		return fmt.Errorf("package name and version must be defined in chain.toml for publishing")
+		return codedf(codeMissingSetting, "package name and version must be defined in chain.toml for publishing")
 	}
 
 	status("Packaging", sgrCyan, "%s@%s", config.Package.Name, config.Package.Version)
@@ -1355,7 +1398,7 @@ func handlePublish(args []string) error {
 		var err error
 		token, err = getToken(api)
 		if err != nil {
-			return fmt.Errorf("authentication error: %w. Please run 'chainlink login' or use --token", err)
+			return codedf(codeRegistryTokenMissing, "authentication error: %w. Please run 'chainlink login' or use --token", err)
 		}
 	}
 
@@ -1372,16 +1415,20 @@ func handlePublish(args []string) error {
 
 	resp, err := registryClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("failed to execute upload request: %w", err)
+		return codedf(codeNetworkError, "failed to execute upload request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusConflict {
-		return fmt.Errorf("version already exists")
+		return codedf(codeVersionExists, "version already exists")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-		return fmt.Errorf("failed to publish package: %s\n%s", resp.Status, string(respBody))
+		err := fmt.Errorf("failed to publish package: %s\n%s", resp.Status, string(respBody))
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			return withCode(codeRegistryTokenRejected, err)
+		}
+		return err
 	}
 
 	status("Published", sgrGreen, "%s@%s", config.Package.Name, config.Package.Version)
@@ -1456,13 +1503,16 @@ func toolBinary(spec, alias string) (string, error) {
 		status("Missing", sgrYellow, "%s, installing it first", spec)
 		toolDir, err = InstallToolDir(s.Name, spec)
 		if err != nil {
-			return "", fmt.Errorf("could not find tool %s and installation failed: %v", s.Name, err)
+			return "", withCodeIfNone(codeToolMissing, fmt.Errorf("could not find tool %s and installation failed: %w", s.Name, err))
 		}
+	}
+	if err := checkCachedTool(home, toolDir, spec); err != nil {
+		return "", err
 	}
 
 	binaryPath, err := findToolBinary(toolDir, s.Name, runtime.GOOS)
 	if err != nil {
-		return "", fmt.Errorf("could not find binary for tool %s in %s: %w", s.Name, toolDir, err)
+		return "", codedf(codeToolMissing, "could not find binary for tool %s in %s: %w", s.Name, toolDir, err)
 	}
 	return binaryPath, nil
 }

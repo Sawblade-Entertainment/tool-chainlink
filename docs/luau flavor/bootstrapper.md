@@ -32,6 +32,73 @@ Every module loaded by the bootstrapper can implement a set of lifecycle methods
 | `:characterRemoving(player, character)` | **Event-Driven** | Called when a player's character is removed. |
 | `:close()` | **Shutdown** | Called during `game:BindToClose`. Used for saving data or cleanup. The server will wait for these to complete (up to 25s). |
 
+## Dev Hooks (Studio Only)
+
+Two more hooks exist for play tests. The bootstrapper runs them only when `RunService:IsStudio()` is true, so a live server or client has neither.
+
+| Hook | Side | Description |
+| :--- | :--- | :--- |
+| `:devStart(preset)` | both | Called on every module after all `:init()` calls and before any `:start()`, when `ReplicatedStorage` has a `ChainLinkDevStart` attribute. The attribute is a string of JSON holding an object; `preset` is that object, decoded. |
+| `dev` | both | A table of functions: commands for whoever drives the play test. They are called by name through a `BindableFunction` named `ChainLinkDev`. |
+
+### Starting a play test part-way in
+
+Set the attribute in edit mode, before starting the play test, and let the modules that own the state read it:
+
+```luau
+-- Command bar or Studio MCP, in edit mode
+game.ReplicatedStorage:SetAttribute("ChainLinkDevStart", '{"stage": 3, "skipIntro": true}')
+```
+
+```luau
+-- server/ProgressService.luau
+function mod:devStart(preset: { stage: number? })
+    if preset.stage then
+        mod.startStage = preset.stage
+    end
+end
+```
+
+```luau
+-- client/IntroController.luau
+function mod:devStart(preset: { skipIntro: boolean? })
+    mod.skipIntro = preset.skipIntro == true
+end
+```
+
+The server and every client read the same attribute. The bootstrapper prints the preset it used, so a play test that starts part-way in says so in the Output. Clear the attribute when you are done (`SetAttribute("ChainLinkDevStart", nil)`): it is saved with the place like any other attribute. A value that is not a JSON object is ignored with a warning.
+
+### Commands during a play test
+
+```luau
+-- server/StageService.luau
+mod.dev = {
+    warp = function(stage: number)
+        mod.load(stage)
+    end,
+    state = function()
+        return { stage = mod.current, bossHealth = mod.bossHealth }
+    end,
+}
+```
+
+```luau
+-- Command bar or Studio MCP, during the play test (server)
+local dev = game.ServerStorage:WaitForChild("ChainLinkDev")
+print(dev:Invoke())                      -- {"StageService.state", "StageService.warp"}
+dev:Invoke("StageService.warp", 3)
+print(dev:Invoke("StageService.state"))  -- what the function returned
+```
+
+A command is named `<module>.<function>`, takes the arguments passed to `Invoke` after its name and returns what the function returns. `Invoke()` with no arguments lists the commands. The `BindableFunction` is made after `:init()`, and only when at least one module has a `dev` table:
+
+| Side | Where |
+| :--- | :--- |
+| Server | `ServerStorage.ChainLinkDev`, which is never replicated to clients |
+| Client | `ReplicatedStorage.ChainLinkDev`, made on that client and visible only to it |
+
+The functions in `dev` ship with the game like the rest of the module, but nothing calls them outside Studio. Client code is in the player's hands either way, so a client `dev` function must not be able to do anything the client couldn't already do.
+
 ## Module Priority
 
 Modules can define a numeric `priority` field to control the order in which `:init()` is called.
