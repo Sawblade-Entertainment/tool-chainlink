@@ -127,6 +127,7 @@ type fakeChainlinkReleases struct {
 	srv       *httptest.Server
 	tag       string
 	files     map[string][]byte
+	digests   map[string]string // asset name -> the digest the API reports, if any
 	fail      atomic.Bool
 	apiCalls  atomic.Int64
 	downloads atomic.Int64
@@ -145,7 +146,7 @@ func newFakeChainlinkReleases(t *testing.T, tag string) *fakeChainlinkReleases {
 			}
 			rel := GitHubRelease{TagName: f.tag}
 			for name := range f.files {
-				rel.Assets = append(rel.Assets, GitHubAsset{Name: name, BrowserDownloadURL: f.srv.URL + "/dl/" + name})
+				rel.Assets = append(rel.Assets, GitHubAsset{Name: name, BrowserDownloadURL: f.srv.URL + "/dl/" + name, Digest: f.digests[name]})
 			}
 			json.NewEncoder(w).Encode(rel)
 		case strings.HasPrefix(r.URL.Path, "/dl/"):

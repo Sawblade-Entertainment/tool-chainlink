@@ -192,7 +192,7 @@ func sourcemapOutput(args []string) string {
 // usageCommands is the command list shown by "chainlink help".
 var usageCommands = [][2]string{
 	{"init", "Create chain.toml and empty client/ and server/ folders"},
-	{"install [-y] [--dry-run]", "Install the tools and packages in chain.toml (-y: don't ask; --dry-run: list what would be downloaded)"},
+	{"install [-y] [--dry-run] [--repin]", "Install the tools and packages in chain.toml, checked against chain.lock (-y: don't ask; --dry-run: list what would be downloaded; --repin: download everything again and pin it)"},
 	{"add <spec> [--tool|--package]", "Add a tool (owner/repo@tag) or package (scope/name@version)"},
 	{"remove <name>", "Remove a tool or package from chain.toml"},
 	{"serve [-p <port>]", "Start the live-sync server for the Studio plugin (-p: listen on another port than chainlink.json's)"},
@@ -375,6 +375,7 @@ func handleRemove(name string) error {
 				if err := writeConfig(raw); err != nil {
 					return err
 				}
+				syncLockFile()
 				spec, _ := v.(string)
 				status("Removed", sgrGreen, "%s %s", k, dim("("+section.kind+")"))
 				return emitResult(removeResult{Name: k, Kind: section.kind, Spec: spec})
@@ -443,6 +444,7 @@ func handleAdd(args []string) error {
 	if err := writeConfig(raw); err != nil {
 		return err
 	}
+	syncLockFile()
 	kind := "package"
 	if isTool {
 		kind = "tool"
@@ -530,7 +532,7 @@ func confirmDownloads(pending []pendingDownload, assumeYes bool) error {
 }
 
 // installUsage is the usage line of `chainlink install`.
-const installUsage = "chainlink install [--yes] [--dry-run]"
+const installUsage = "chainlink install [--yes] [--dry-run] [--repin]"
 
 // installResult is what `chainlink install --json` prints.
 type installResult struct {
@@ -540,31 +542,44 @@ type installResult struct {
 	Downloads []pendingDownload `json:"downloads"`
 	Packages  int               `json:"packages"` // in chain.toml
 	Tools     int               `json:"tools"`    // in chain.toml
+	// Items is every tool and package in chain.toml, with whether chain.lock
+	// pins it: as things are with --dry-run, otherwise after installing.
+	Items  []installItem `json:"items"`
+	Pinned int           `json:"pinned"` // how many of Items chain.lock pins
 }
 
-// parseInstallArgs reads `chainlink install [-y] [--dry-run]`.
-func parseInstallArgs(args []string) (assumeYes, dryRun bool, err error) {
-	f := newFlags("install", "[--yes] [--dry-run]")
-	f.BoolVar(&assumeYes, "yes", false, "download without asking")
-	f.BoolVar(&assumeYes, "y", false, "download without asking")
-	f.BoolVar(&dryRun, "dry-run", false, "list what would be downloaded without downloading")
+// installOptions are the flags of `chainlink install`.
+type installOptions struct {
+	Yes    bool // download without asking
+	DryRun bool // list what would be downloaded
+	Repin  bool // download everything again and pin what arrives
+}
+
+// parseInstallArgs reads `chainlink install [-y] [--dry-run] [--repin]`.
+func parseInstallArgs(args []string) (opts installOptions, err error) {
+	f := newFlags("install", "[--yes] [--dry-run] [--repin]")
+	f.BoolVar(&opts.Yes, "yes", false, "download without asking")
+	f.BoolVar(&opts.Yes, "y", false, "download without asking")
+	f.BoolVar(&opts.DryRun, "dry-run", false, "list what would be downloaded without downloading")
+	f.BoolVar(&opts.Repin, "repin", false, "download everything again and pin it in chain.lock, replacing the pins there")
 	if err := f.Parse(args); err != nil {
-		return false, false, err
+		return installOptions{}, err
 	}
-	return assumeYes, dryRun, f.NoArgs()
+	return opts, f.NoArgs()
 }
 
 func handleInstall(args []string) error {
-	yes, dryRun, err := parseInstallArgs(args)
+	opts, err := parseInstallArgs(args)
 	if err != nil {
 		return err
 	}
-	return installProject(yes, dryRun)
+	return installProject(opts)
 }
 
-func installAll(assumeYes bool) error { return installProject(assumeYes, false) }
+func installAll(assumeYes bool) error { return installProject(installOptions{Yes: assumeYes}) }
 
-func installProject(assumeYes, dryRun bool) error {
+func installProject(opts installOptions) error {
+	assumeYes, dryRun := opts.Yes, opts.DryRun
 	var config ChainLinkConfig
 	if _, err := toml.DecodeFile("chain.toml", &config); err != nil {
 		return fmt.Errorf("could not find chain.toml: %w", chainTomlError(err))
@@ -578,21 +593,34 @@ func installProject(assumeYes, dryRun bool) error {
 	if err != nil {
 		return err
 	}
+	lock, err := readLockFile(lockFileName)
+	if err != nil {
+		return err
+	}
+	items := lockItems(config, home, lock)
 	res := installResult{
 		DryRun:    dryRun,
 		Downloads: append([]pendingDownload{}, pending...),
 		Packages:  len(config.Packages),
 		Tools:     len(config.Tools),
+		Items:     append([]installItem{}, items...),
+		Pinned:    countPinned(items),
 	}
 	if dryRun {
 		for _, p := range pending {
 			status("Would download", sgrCyan, "%s %s %s", p.Kind, p.Spec, dim("from "+p.Source))
 		}
-		status("Finished", sgrGreen, "%d to download, %d package(s) and %d tool(s) in chain.toml",
-			len(pending), res.Packages, res.Tools)
+		reportLockPlan(items, opts.Repin)
+		status("Finished", sgrGreen, "%d to download, %d package(s) and %d tool(s) in chain.toml, %d pinned in %s",
+			len(pending), res.Packages, res.Tools, res.Pinned, lockFileName)
 		return emitResult(res)
 	}
 	if err := confirmDownloads(pending, assumeYes); err != nil {
+		return err
+	}
+	// Cached copies nothing is known about are downloaded again and checked;
+	// what is missing is downloaded, and checked against chain.lock, below.
+	if err := verifyCachedItems(items, opts.Repin); err != nil {
 		return err
 	}
 
@@ -602,8 +630,16 @@ func installProject(assumeYes, dryRun bool) error {
 	if err := InstallToolList(config.Tools); err != nil {
 		return fmt.Errorf("tool installation failed: %w", err)
 	}
+	if res.Items, err = lockAfterInstall(config, home, opts.Repin); err != nil {
+		return err
+	}
+	res.Pinned = countPinned(res.Items)
 
-	status("Finished", sgrGreen, "%d package(s) and %d tool(s) ready", len(config.Packages), len(config.Tools))
+	status("Finished", sgrGreen, "%d package(s) and %d tool(s) ready, %d pinned in %s",
+		len(config.Packages), len(config.Tools), res.Pinned, lockFileName)
+	if n := len(res.Items) - res.Pinned; n > 0 {
+		hintf("%d item(s) could not be pinned (see the warnings above); 'chainlink install' tries again.", n)
+	}
 	return emitResult(res)
 }
 
@@ -1465,6 +1501,9 @@ func toolBinary(spec, alias string) (string, error) {
 		if err != nil {
 			return "", withCodeIfNone(codeToolMissing, fmt.Errorf("could not find tool %s and installation failed: %w", s.Name, err))
 		}
+	}
+	if err := checkCachedTool(home, toolDir, spec); err != nil {
+		return "", err
 	}
 
 	binaryPath, err := findToolBinary(toolDir, s.Name, runtime.GOOS)

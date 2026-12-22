@@ -19,5 +19,8 @@ ChainLink distinguishes between **Tools** (executable binaries used for developm
 ### The Registry
 ChainLink interacts with registries (like the package index) to resolve and download the correct versions of packages and tools.
 
+### Trust
+ChainLink records the SHA-256 of everything it installs in `chain.lock` and refuses a later download that differs. [Trust](trust.md) says what it trusts, what that check covers and what it does not.
+
 ### Proxying
 One of ChainLink's most powerful features is its ability to act as a proxy. By creating a symlink from a tool's name to the `chainlink` binary, ChainLink can intercept the call, look up the required version in `chain.toml`, and execute the correct binary automatically.

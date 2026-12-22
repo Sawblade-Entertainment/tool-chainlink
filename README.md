@@ -28,6 +28,11 @@ chainlink init
 chainlink install
 chainlink install -y
 
+# install writes chain.lock, the SHA-256 of every download: commit it.
+# A later download that differs is refused. If a file was replaced upstream
+# on purpose, this downloads everything again and pins what it gets:
+chainlink install --repin
+
 # Add a tool to your project
 # Format: owner/repo@tag (e.g., BurntSushi/toml@v1.6.0)
 chainlink add owner/repo@tag --tool
@@ -128,6 +133,10 @@ The `chain.toml` file is structured as follows:
 ```
 
 `chainlink assets` and `chainlink publish-place` use a Roblox Open Cloud API key, saved with `chainlink login-cloud`. The `ROBLOX_API_KEY` environment variable or an `--api-key` flag overrides it.
+
+### Lock file
+
+`chainlink install` writes `chain.lock` next to `chain.toml`: the SHA-256 of the file each tool (per platform) and package was installed from. Commit it. From then on every download of a pinned version, on any machine, is checked against it before it is unpacked, and a mismatch fails with both hashes and installs nothing. The first download of a version is trusted. `chainlink install --dry-run --json` says whether each item is pinned, and `chainlink install --repin` pins again when a file was replaced upstream on purpose. `chainlink update` checks its download against the release's `SHA256SUMS`. [docs/trust.md](docs/trust.md) says what all of this does and does not defend against.
 
 ## Tool Proxying
 

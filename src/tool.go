@@ -33,6 +33,9 @@ type GitHubRelease struct {
 type GitHubAsset struct {
 	Name               string `json:"name"`
 	BrowserDownloadURL string `json:"browser_download_url"`
+	// Digest is "sha256:<hex>", computed by GitHub when the asset was
+	// uploaded. Assets uploaded before mid-2025 have none.
+	Digest string `json:"digest,omitempty"`
 }
 
 // These are package variables so tests can point installs at an httptest
@@ -156,7 +159,16 @@ func InstallTool(toolName, spec string) error {
 // written in the spec even when the release was found under 'v'+tag, so the
 // tool proxy finds it right after an auto-install. toolName only names the
 // ~/.chainlink/bin symlink.
+//
+// The download is checked against chain.lock in the current folder, if that
+// pins the tool, and against the digest GitHub reports for the asset.
 func InstallToolDir(toolName, spec string) (string, error) {
+	return installToolDir(toolName, spec, &downloadPin{})
+}
+
+// installToolDir is InstallToolDir with a say in what is downloaded and
+// checked: see downloadPin.
+func installToolDir(toolName, spec string, pin *downloadPin) (string, error) {
 	s, err := parseToolSpec(spec)
 	if err != nil {
 		return "", err
@@ -171,15 +183,18 @@ func InstallToolDir(toolName, spec string) (string, error) {
 	}
 
 	// Check if the tool is already installed (as-is or with 'v' prefix)
-	if dir, ok := installedToolDir(home, s, toolName); ok {
+	if dir, ok := installedToolDir(home, s, toolName); ok && !pin.Refetch {
 		status("Cached", sgrBlue, "%s", spec)
 		if err := linkTool(home, toolName); err != nil {
 			warnf("%v", err)
 		}
 		return dir, nil
 	}
+	if err := pin.load("tool", spec); err != nil {
+		return "", err
+	}
 
-	release, tag, err := fetchRelease(s.Repo, s.Tag)
+	release, tag, err := fetchRelease(s.Repo, pin.releaseTag(s.Tag))
 	if err != nil {
 		return "", err
 	}
@@ -187,7 +202,7 @@ func InstallToolDir(toolName, spec string) (string, error) {
 		return "", codedf(codeNoPlatformAsset, "no assets found for release %s", tag)
 	}
 
-	asset, err := selectAsset(release.Assets, runtime.GOOS, runtime.GOARCH)
+	asset, err := pin.selectAsset(release.Assets)
 	if err != nil {
 		return "", fmt.Errorf("%s/%s: %w", s.Repo, tag, err)
 	}
@@ -207,6 +222,10 @@ func InstallToolDir(toolName, spec string) (string, error) {
 	status("Downloading", sgrCyan, "%s %s", spec, dim(asset.Name))
 	if err := downloadFile(asset.BrowserDownloadURL, destPath); err != nil {
 		return "", fmt.Errorf("failed to download asset: %w", err)
+	}
+	// Checked before anything is unpacked.
+	if err := pin.verify(destPath, spec, asset); err != nil {
+		return "", err
 	}
 
 	contents := filepath.Join(staging, "contents")
@@ -237,9 +256,12 @@ func InstallToolDir(toolName, spec string) (string, error) {
 	}
 
 	binDir := filepath.Join(home, ".chainlink", "tools", s.Name, s.Tag)
-	if err := moveIntoPlace(contents, binDir); err != nil {
+	if err := placeInstall(contents, binDir, staging, pin.Refetch); err != nil {
 		return "", err
 	}
+	pin.installed(home, binDir, installReceipt{
+		Spec: spec, Platform: lockPlatform(), Tag: tag, Asset: asset.Name, URL: asset.BrowserDownloadURL,
+	})
 	status("Installed", sgrGreen, "%s %s", spec, dim(binDir))
 
 	return binDir, linkTool(home, toolName)

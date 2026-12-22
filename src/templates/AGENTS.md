@@ -5,6 +5,7 @@
 This is a Roblox project built with ChainLink (https://github.com/Sawblade-Entertainment/tool-chainlink): a tool and package manager, a sync server for Roblox Studio and a Luau flavor. Read the `chnlk` skill in `.claude/skills/chnlk/SKILL.md` before changing code. The other `chnlk-*` skills in `.claude/skills/` cover Roblox topics such as UI, networking, security and testing.
 
 - `chain.toml` lists the project's tools and packages. Change them with `chainlink add` and `chainlink remove`, then run `chainlink install -y`.
+- `chainlink install` writes `chain.lock`, the SHA-256 of every tool and package download. Commit it with `chain.toml` and never edit it by hand. If `install` fails with a SHA-256 mismatch, stop and tell the user: don't delete the lock or run `install --repin` on your own.
 - `chainlink serve` syncs `client/`, `server/`, `shared/`, `first/`, `scene/`, `prefab/` (and `src/`) into Studio. Edit the files on disk: edits made to synced scripts in Studio are lost the next time the file syncs.
 - After editing, run `chainlink check <changed files or folders>` and fix what it reports. It type-checks (strict) and lints without Studio, with the files' own line numbers, and exits 1 on errors.
 - Don't make `chainlink check` pass by weakening it unless asked: no cast to `any` to quiet an error, no `--!nonstrict`, `--!nocheck` or `--!nolint`, no `selene: allow` comment, no loosened `selene.toml` or `.luaurc`, no deleted code path, no failing file left out of the paths you check. Fix the error, or say which diagnostic is still open and why.
