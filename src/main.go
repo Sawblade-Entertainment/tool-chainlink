@@ -1171,7 +1171,7 @@ func (g githubDeviceFlow) run(api, clientID string) error {
 		err := postJSON(g.client, g.tokenURL, map[string]string{
 			"client_id":   clientID,
 			"device_code": dc.DeviceCode,
-			"grant_type":  "urn:ietf:params:oauth:grant-type:device-code",
+			"grant_type":  "urn:ietf:params:oauth:grant-type:device_code",
 		}, &tr)
 		if err != nil {
 			return fmt.Errorf("failed to poll for access token: %w", err)
