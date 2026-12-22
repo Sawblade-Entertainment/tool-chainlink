@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -379,6 +381,27 @@ func TestParseScript(t *testing.T) {
 	src := "local s = [[a\n\nb]]\n\nprint(s)"
 	if got := parseScript(on, src, "server/XService.luau"); !strings.Contains(got, src) {
 		t.Errorf("source altered: %q", got)
+	}
+
+	// An installed package's script is returned as it is: no header, no macro
+	// helpers and no mod wrapper, whatever it is named or assigns from.
+	const pkgSrc = "local Players = use \"Players\"\nlocal p = new \"Part\"\nreturn { Players, p }"
+	for _, cfg := range []ProjectConfig{on, off} {
+		for _, rel := range []string{
+			pkgPrefix + "scope_pkg/1.0.0/src/init.luau",
+			pkgPrefix + "scope_pkg/1.0.0/src/FooService.luau",
+			pkgPrefix + "scope_pkg/1.0.0/src/ui/BarController.lua",
+			pkgPrefix + "scope_pkg/1.0.0/Mod.luau",
+		} {
+			if got := parseScript(cfg, pkgSrc, rel); got != pkgSrc {
+				t.Errorf("parseScript(bootstrap off=%v, %q) changed a package script:\n%q", cfg.DisableBootstrap, rel, got)
+			}
+		}
+	}
+	// The project's own file of the same name still gets all three.
+	if got := parseScript(on, pkgSrc, "server/FooService.luau"); !strings.HasPrefix(got, header+"function use(") ||
+		!strings.Contains(got, "function new(") || !strings.HasSuffix(got, "\nreturn mod") {
+		t.Errorf("project script not transformed: %q", got)
 	}
 }
 
@@ -759,10 +782,14 @@ func TestSyncDirModelMerges(t *testing.T) {
 	buildFind(t, b.top, "ReplicatedStorage", "shared", "Gun", "Fire")
 }
 
+// An installed package's scripts are written as they are on disk, while the
+// project's own go through the Luau flavor.
 func TestSyncDirPackagesNotParsed(t *testing.T) {
 	root, b := buildProject(t)
 	const raw = "local x = use(1)\nreturn x"
+	const service = "local FooService = {}\nreturn FooService"
 	buildWriteFile(t, packagesBase(), "scope_pkg/1.0.0/src/Mod.luau", raw)
+	buildWriteFile(t, packagesBase(), "scope_pkg/1.0.0/src/FooService.luau", service)
 	buildWriteFile(t, packagesBase(), "scope_pkg/1.0.0/src/conf.json", `[1]`)
 	buildWriteFile(t, root, "shared/App.luau", raw)
 	b.cfg.Packages = []GlobalPackageMapping{{PackageName: "scope_pkg/1.0.0/src", Target: "ReplicatedStorage.packages.pkg"}}
@@ -775,11 +802,115 @@ func TestSyncDirPackagesNotParsed(t *testing.T) {
 	if !filepath.IsAbs(mod.FilePath) {
 		t.Errorf("package FilePath should stay absolute, got %q", mod.FilePath)
 	}
+	// A package file named like a Service has its own return: wrapping it
+	// would add a second one.
+	if src := buildSource(t, buildFind(t, b.top, "ReplicatedStorage", "packages", "pkg", "FooService")); src != service {
+		t.Errorf("package *Service source transformed: %q", src)
+	}
 	if src := buildSource(t, buildFind(t, b.top, "ReplicatedStorage", "packages", "pkg", "conf")); src != "return {1}" {
 		t.Errorf("package json = %q", src)
 	}
 	if src := buildSource(t, buildFind(t, b.top, "ReplicatedStorage", "shared", "App")); !strings.Contains(src, "function use(") {
 		t.Errorf("project script not parsed: %q", src)
+	}
+}
+
+// serve and build must send Studio the same source for every script, the
+// project's own and an installed package's: a script that works when served
+// must not break once the place is built. An installed package's scripts
+// arrive as they are on disk.
+func TestServeAndBuildSendSameSource(t *testing.T) {
+	const pkgDir = "scope_pkg/1.0.0/src"
+	project := map[string]string{
+		"server/DataService.luau":   "local Players = use \"Players\"\nfunction mod:init() end",
+		"server/Main.server.luau":   "print(\"server\")",
+		"client/HudController.luau": "local gui = new \"ScreenGui\"\nmod.gui = gui",
+		"client/ui/init.luau":       "return {}",
+		"shared/Config.luau":        "--!strict\nreturn { speed = 16 }",
+		"shared/Icons.lua":          "local icon = asset \"ui/icon.png\"\nreturn icon",
+		"shared/data.json":          `{"a": 1}`,
+		"first/Loading.client.luau": "print(\"loading\")",
+		// The project's own package root.
+		"src/init.luau":       "local Util = use \"./Util\"\nreturn Util",
+		"src/UtilService.lua": "mod.x = 1",
+	}
+	pkg := map[string]string{
+		"init.luau":         "--!strict\nlocal Mod = require(script.Mod)\nreturn Mod",
+		"Mod.luau":          "local Players = use \"Players\"\nlocal part = new \"Part\"\nreturn { Players, part }",
+		"FooService.luau":   "local FooService = {}\nreturn FooService",
+		"BarController.lua": "local icon = asset \"x.png\"\nreturn { icon }",
+		"Touch/init.luau":   "--!nonstrict\nreturn {}",
+		"Touch/Util.luau":   "local new = 1\nlocal folder\nfolder = new\nreturn folder",
+		"Run.server.luau":   "print(\"package script\")",
+		"conf.json":         `[1]`,
+	}
+
+	for _, tc := range []struct {
+		name             string
+		disableBootstrap bool
+	}{
+		{"bootstrap", false},
+		{"DisableBootstrap", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := defaultConfig()
+			cfg.DisableBootstrap = tc.disableBootstrap
+			cfg.Roots = append(cfg.Roots, RootMapping{Dir: "src", Target: "ReplicatedStorage.packages.mylib", Package: true})
+			cfg.Packages = []GlobalPackageMapping{{PackageName: pkgDir, Target: "ReplicatedStorage.packages.pkg"}}
+
+			s := serveNewServer(t, cfg) // points the home directory at a temp dir
+			for rel, src := range project {
+				serveWriteFile(t, s.root, rel, src)
+			}
+			for rel, src := range pkg {
+				serveWriteFile(t, packagesBase(), pkgDir+"/"+rel, src)
+			}
+			s.active = presentPackages(cfg)
+
+			b := NewBuilder(cfg, s.root)
+			b.populatePlace()
+			if b.readErrs != 0 {
+				t.Fatalf("build could not read %d file(s)", b.readErrs)
+			}
+
+			compared := map[string]bool{}
+			for _, ev := range s.snapshot() {
+				if ev.Op != "CREATE" || !isScriptClass(ev.ClassName) {
+					continue
+				}
+				inst := buildFind(t, b.top, append(strings.Split(ev.Target, "."), ev.InstancePath...)...)
+				if inst.Class != ev.ClassName {
+					t.Errorf("%s: build wrote a %s, serve syncs a %s", ev.Path, inst.Class, ev.ClassName)
+				}
+				if got := buildSource(t, inst); got != ev.Source {
+					t.Errorf("%s: build wrote\n%q\nserve syncs\n%q", ev.Path, got, ev.Source)
+				}
+				compared[ev.Path] = true
+
+				rel, isPkg := strings.CutPrefix(ev.Path, pkgPrefix+pkgDir+"/")
+				if isPkg && !strings.HasSuffix(rel, ".json") && ev.Source != pkg[rel] {
+					t.Errorf("%s: a package script must be sent as it is, got\n%q\nwant\n%q", ev.Path, ev.Source, pkg[rel])
+				}
+			}
+
+			// Every script was compared, so the loop above can't pass by
+			// finding nothing.
+			want := []string{}
+			for rel := range project {
+				want = append(want, rel)
+			}
+			for rel := range pkg {
+				want = append(want, pkgPrefix+pkgDir+"/"+rel)
+			}
+			if !tc.disableBootstrap {
+				want = append(want, "bootstrap/init.server.luau", "bootstrap/init.client.luau")
+			}
+			slices.Sort(want)
+			got := slices.Sorted(maps.Keys(compared))
+			if !slices.Equal(got, want) {
+				t.Errorf("compared %v\nwant     %v", got, want)
+			}
+		})
 	}
 }
 

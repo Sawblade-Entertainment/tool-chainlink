@@ -61,7 +61,7 @@ PlaceId = 1234567890       # publish-place target
 UserId = 12345             # asset owner, or GroupId = ... (GroupId wins)
 ```
 
-Packages sync to `ReplicatedStorage.packages.<last part of scope/name>`; names containing `.` are skipped.
+Packages sync to `ReplicatedStorage.packages.<last part of scope/name>`; names containing `.` are skipped. `serve` and `build` send an installed package's scripts unchanged (no header, macros or `mod` wrapper), so code in a package is plain Luau: `require(script.X)`, `game:GetService`, `Instance.new`.
 
 ## Sync layout
 

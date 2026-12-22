@@ -8,6 +8,10 @@ Injected macros, and the `local mod = {}` that wraps Services and Controllers, g
 
 The header is skipped when a file already starts with `--!strict` and nothing is injected into it (it uses no macro and is not a wrapped Service or Controller). Its line numbers match the file exactly.
 
+## Installed packages
+
+Macros are for your project's own scripts. `serve` and `build` send a script of an installed package to Studio exactly as it is on disk: no header, no macro helpers and no `mod` wrapper, so its line numbers are the file's own and `use`, `new` and `asset` are not defined inside it. See [Inside a package](packages.md#inside-a-package).
+
 Because the macros themselves are on that first line, an error raised inside one (a module that fails to load through `use`, or an "Infinite yield possible" warning from its `WaitForChild`) is reported at line 4 in a frame named `use`, `new` or `asset`. That frame is the macro, not line 1 of your file: the next frame in the stack trace is the line that called it.
 
 ## Injected Globals
