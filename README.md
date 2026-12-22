@@ -92,7 +92,7 @@ Every command takes `--json` (and `-h` for its usage), built to be driven by an 
 - **Machine-readable.** With `--json`, a command prints its result as one line of JSON on stdout. Status lines, hints and warnings go to stderr. Field names are stable: fields are added, never renamed or removed.
 - **Discoverable.** `chainlink help --json` describes every command, flag, default and exit code in one call; `chainlink <command> -h --json` describes one.
 - **Never prompts with `--json`.** What is missing is a usage error that names the flag to pass, such as `install` without `-y` (use `install --dry-run --json` to see what it would download first).
-- **Actionable errors.** With `--json`, an error goes to stderr as `{"error": "...", "usage": "..."}`; a usage error carries the command's usage line.
+- **Actionable errors.** With `--json`, an error goes to stderr as `{"error": "...", "usage": "...", "code": "..."}`; a usage error carries the command's usage line. `code` names the kind of failure (`serve-not-running`, `not-a-project`, `cloud-key-rejected`, ...), so branch on it instead of matching the message. Codes are never renamed; `chainlink help --json` lists them with what to do about each, as does [docs/usage/errors.md](docs/usage/errors.md). A failed `check` and an out-of-sync `status` carry a `code` in their result (`status` tells "no plugin connected" from "place locked by another user" this way).
 - **Stable exit codes.** 0 success, 1 failure, 2 bad usage. A failed `check` and an out-of-sync `status` exit 1 with their result on stdout.
 - **Forgiving flags.** Flags go before or after arguments, with one dash or two; `--` ends them.
 

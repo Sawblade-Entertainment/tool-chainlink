@@ -97,14 +97,14 @@ func validPathComponent(s string) bool {
 func parseToolSpec(spec string) (toolSpec, error) {
 	parts := strings.Split(spec, "@")
 	if len(parts) != 2 {
-		return toolSpec{}, fmt.Errorf("invalid tool format: %s. Expected format 'owner/repo@tag'", spec)
+		return toolSpec{}, codedf(codeInvalidSpec, "invalid tool format: %s. Expected format 'owner/repo@tag'", spec)
 	}
 	repoParts := strings.Split(parts[0], "/")
 	if len(repoParts) != 2 || !validPathComponent(repoParts[0]) || !validPathComponent(repoParts[1]) {
-		return toolSpec{}, fmt.Errorf("invalid tool repo: %s. Expected format 'owner/repo@tag'", spec)
+		return toolSpec{}, codedf(codeInvalidSpec, "invalid tool repo: %s. Expected format 'owner/repo@tag'", spec)
 	}
 	if !validPathComponent(parts[1]) {
-		return toolSpec{}, fmt.Errorf("invalid tool tag in %s", spec)
+		return toolSpec{}, codedf(codeInvalidSpec, "invalid tool tag in %s", spec)
 	}
 	return toolSpec{Repo: parts[0], Name: repoParts[1], Tag: parts[1]}, nil
 }
@@ -184,7 +184,7 @@ func InstallToolDir(toolName, spec string) (string, error) {
 		return "", err
 	}
 	if len(release.Assets) == 0 {
-		return "", fmt.Errorf("no assets found for release %s", tag)
+		return "", codedf(codeNoPlatformAsset, "no assets found for release %s", tag)
 	}
 
 	asset, err := selectAsset(release.Assets, runtime.GOOS, runtime.GOARCH)
@@ -276,15 +276,15 @@ func getReleaseFrom(client *http.Client, apiURL string) (*GitHubRelease, int, er
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, 0, fmt.Errorf("failed to fetch release info: %w", err)
+		return nil, 0, codedf(codeNetworkError, "failed to fetch release info: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-			return nil, resp.StatusCode, fmt.Errorf("github API returned status: %s (rate limited? set GITHUB_TOKEN)", resp.Status)
+			return nil, resp.StatusCode, codedf(codeRateLimited, "github API returned status: %s (rate limited? set GITHUB_TOKEN)", resp.Status)
 		}
-		return nil, resp.StatusCode, fmt.Errorf("github API returned status: %s", resp.Status)
+		return nil, resp.StatusCode, codedf(downloadStatusCode(resp.StatusCode), "github API returned status: %s", resp.Status)
 	}
 
 	var release GitHubRelease
@@ -387,7 +387,7 @@ func selectAsset(assets []GitHubAsset, goos, goarch string) (*GitHubAsset, error
 	case cross >= 0:
 		return &assets[cross], nil
 	}
-	return nil, fmt.Errorf("no suitable asset found for %s/%s", goos, goarch)
+	return nil, codedf(codeNoPlatformAsset, "no suitable asset found for %s/%s", goos, goarch)
 }
 
 func hasAnySuffix(s string, suffixes []string) bool {
@@ -899,12 +899,12 @@ func downloadFile(url, dest string) error {
 func downloadRequest(req *http.Request, dest string) (err error) {
 	resp, err := installHTTPClient.Do(req)
 	if err != nil {
-		return err
+		return withCode(codeNetworkError, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("bad status: %s", resp.Status)
+		return codedf(downloadStatusCode(resp.StatusCode), "bad status: %s", resp.Status)
 	}
 
 	out, err := os.Create(dest)

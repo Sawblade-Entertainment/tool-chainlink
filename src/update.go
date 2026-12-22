@@ -294,7 +294,7 @@ func handleUpdate(args []string) error {
 		}
 	}
 	if asset == nil {
-		return fmt.Errorf("release %s has no %s binary", latest, assetName)
+		return codedf(codeNoPlatformAsset, "release %s has no %s binary", latest, assetName)
 	}
 
 	staging, err := newStagingDir(home)
@@ -309,7 +309,7 @@ func handleUpdate(args []string) error {
 		return fmt.Errorf("failed to download %s: %w", assetName, err)
 	}
 	if !isReleaseExecutable(downloaded, runtime.GOOS) {
-		return fmt.Errorf("downloaded %s is not an executable", assetName)
+		return codedf(codeDownloadFailed, "downloaded %s is not an executable", assetName)
 	}
 
 	dest := filepath.Join(home, ".chainlink", "bin", chainlinkBinaryName(runtime.GOOS))

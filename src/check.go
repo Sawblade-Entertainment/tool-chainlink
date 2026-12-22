@@ -64,6 +64,9 @@ type CheckResult struct {
 	Warnings    int               `json:"warnings"`
 	Diagnostics []CheckDiagnostic `json:"diagnostics"`
 	Skipped     []string          `json:"skipped,omitempty"` // checks that did not run, and why
+	// Code is check-failed when there are errors (see errcodes.go), and
+	// absent otherwise.
+	Code errorCode `json:"code,omitempty"`
 }
 
 func handleCheck(args []string) error {
@@ -72,7 +75,7 @@ func handleCheck(args []string) error {
 		return err
 	}
 	if !fileExists(chainTomlName) {
-		return fmt.Errorf("no %s here; run chainlink check in the project folder", chainTomlName)
+		return codedf(codeNotAProject, "no %s here; run chainlink check in the project folder", chainTomlName)
 	}
 	root, err := os.Getwd()
 	if err != nil {
@@ -87,7 +90,14 @@ func handleCheck(args []string) error {
 	if err != nil {
 		return err
 	}
+	return reportCheck(res)
+}
 
+// reportCheck prints res, and fails with errCheckFailed if it has errors.
+func reportCheck(res CheckResult) error {
+	if res.Errors > 0 {
+		res.Code = codeCheckFailed
+	}
 	if jsonMode {
 		if err := encodeJSONLine(checkOut, res); err != nil {
 			return err
@@ -138,7 +148,7 @@ func runCheck(root string, filters []string) (CheckResult, error) {
 	res := CheckResult{Diagnostics: []CheckDiagnostic{}}
 	var chain ChainLinkConfig
 	if _, err := toml.DecodeFile(filepath.Join(root, chainTomlName), &chain); err != nil {
-		return res, fmt.Errorf("could not read %s: %w", chainTomlName, err)
+		return res, fmt.Errorf("could not read %s: %w", chainTomlName, chainTomlError(err))
 	}
 	cfg := loadConfig()
 

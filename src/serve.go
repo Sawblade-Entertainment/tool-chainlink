@@ -1364,6 +1364,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("/health", s.auth(s.handleHealth))
 	mux.HandleFunc("/changes", s.auth(s.handleChanges))
 	mux.HandleFunc("/status", s.auth(s.handleStatus))
+	mux.HandleFunc("/locked", s.auth(s.handleLocked))
 	return mux
 }
 
@@ -1537,7 +1538,7 @@ func serve(args []string) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		// Usually another serve (or app) has the port; Windows reports it as WSAEADDRINUSE.
-		return fmt.Errorf("%w\nIs another chainlink serve running? Pick another port with: chainlink serve -p <port>", err)
+		return listenError(fmt.Errorf("%w\nIs another chainlink serve running? Pick another port with: chainlink serve -p <port>", err))
 	}
 	if err := emitResult(serveResult{URL: "http://" + addr, Port: cfg.Port, Session: s.queue.sessionID}); err != nil {
 		return err
