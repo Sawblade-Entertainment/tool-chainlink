@@ -78,7 +78,7 @@ Defaults; override with `roots` (and `port`) in `chainlink.json`. Keep whatever 
 | `src/` | `ReplicatedStorage.packages.<Package.Name>` when `src/init.luau` exists |
 | `assets.lock.json` | `ReplicatedStorage.assets` (path → `rbxassetid://` map) |
 
-File types: `.luau`/`.lua` → ModuleScript, `*.server.luau` → Script, `*.client.luau` → LocalScript, `.json` → ModuleScript, `.txt` → StringValue, `.rbxm`/`.rbxmx` → Model. `init.luau` becomes its folder's instance (not allowed at the root of `client/` or `server/`).
+File types: `.luau`/`.lua` → ModuleScript, `*.server.luau` → Script, `*.client.luau` → LocalScript, `.json` → ModuleScript, `.txt` → StringValue, `.rbxm`/`.rbxmx` → Model. `init.luau` becomes its folder's instance, so one at the top of a root folder (`server/init.server.luau`, `shared/init.luau`) is never synced, bootstrap on or off: give it another name or put it in a subfolder.
 
 Every script gets `--!strict`, `--!native`, `--!optimize 2` prepended unless it already starts with `--!strict`, so write strict-typed Luau and don't add the flags yourself.
 
