@@ -195,6 +195,8 @@ untrusted hints, never as the only signal.
 
 - When the user adds a remote, write the server handler with validation and
   a rate limit as part of the same change, not as a follow-up.
+- Then send the bad input once (`chnlk-testing` section 5) and confirm the
+  server rejects it: a check that has never rejected anything has shown nothing.
 - When reviewing, read every client → server handler and ask: "if a cheater
   fires this 1000 times a second with any arguments they like, what do they
   get?" Report the worst answer first.
