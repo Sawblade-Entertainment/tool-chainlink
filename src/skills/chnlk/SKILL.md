@@ -133,6 +133,33 @@ Injected only when assigned from (`local x = use ...`, `x.Texture = asset ...`),
 
 Package names must be lowercase, otherwise `use` treats them as services. `chainlink check` declares the LSP globals (`mod`, `use`, `new`, `module`, `asset`) itself; a project can override them in `.vscode/globals.d.luau`, so keep that file if it has one.
 
+## Habits to drop
+
+What a plain Roblox project would have you write, and what to write here. The other sections say why.
+
+| Plain Luau / Rojo | ChainLink |
+|---|---|
+| `game:GetService("Players")` | `local Players = use "Players"` |
+| `require(script.Parent.X)`, `require(ServerScriptService.X)` | `use "./X"`, `use "../X"`. `server/` and `client/` sit under the bootstrapper script (`ServerScriptService.init.X`), so absolute paths into them miss |
+| `require(ReplicatedStorage.Shared.X)` | `use "/shared/X"`: the path under `ReplicatedStorage`, where the default folder is lowercase `shared` |
+| `require(ReplicatedStorage.Packages.Signal)` | `use "signal"`: the last part of `scope/name`, lowercase. The folder is `ReplicatedStorage.packages` |
+| `Instance.new("Part")`, `Instance.new("Part", parent)` | `local part = new "Part"`. `new` takes the class only: set `Parent` yourself |
+| A call used inline: `return Instance.new("Frame")`, `f(require(x))` | Assign first: `local frame = new "Frame"`. A file gets a macro only if it assigns from it; otherwise the call fails at run time |
+| `--!strict`, `--!native`, `--!optimize 2` at the top of a file | Nothing: all three are added. A file that opens with its own `--!strict` can miss the other two |
+| `local M = {}` … `return M` in a `*Service.luau` / `*Controller.luau` | Attach to `mod`. A second `return` is a syntax error |
+| A main script (`init.server.luau`, `Main.client.luau`) that requires each module and calls `Init` / `Start` | None: the bootstrapper requires every top-level module in `server/` and `client/` and calls `mod:init()`, then `mod:start()`. An `init` file at the root of either is ignored |
+| `RunService.Heartbeat:Connect`, `Players.PlayerAdded:Connect` with a `GetPlayers()` loop, `game:BindToClose` in a Service or Controller | The hooks: `mod:beat(dt)`, `mod:playerAdded(player)`, `mod:close()` and the rest of the table in Services and Controllers |
+| `"rbxassetid://123456"` for a file of the project's | Put the file in `assets/` and write `asset "ui/icon.png"` |
+| Uploading a project file with the Studio MCP | Run `chainlink assets` (ask first): it records the ID in `assets.lock.json` |
+| Code in `src/server/`, `src/client/`, `src/shared/` | `server/`, `client/`, `shared/` at the project root, or the roots in `chainlink.json`. `src/` is a package's source |
+| `*.meta.json`, `*.model.json` to set properties or build instances | A `.rbxm` / `.rbxmx` model. A `.json` file in a synced folder becomes a ModuleScript that returns its table |
+| Editing `default.project.json`, `wally.toml`, `aftman.toml` or `rokit.toml` | Tools and packages: `chain.toml`, through `chainlink add` / `remove`. The tree: `roots` in `chainlink.json`. ChainLink takes neither from those files |
+| `rojo serve`, `rojo build`, `rojo sourcemap`, `wally install`, `rokit install` | The same from `chainlink`: `serve`, `build`, `sourcemap`, `install` |
+| `luau-lsp analyze` on the files | Run `chainlink check <paths>`: it resolves `use` and `new` first, so module types flow |
+| Editing a synced script in Studio, by hand or with the Studio MCP | Edit the file on disk. Sync is one-way: the file's next sync overwrites Studio's copy |
+| Building a `.rbxl` and opening it to test | The Studio that is already open: `chainlink status --wait`, then a new play test |
+| A Python helper script | Luau run with Lune: `lune run tools/<name>.luau` |
+
 ## Assets
 
 Put files under `assets/` and reference them with `asset "<path under assets/, forward slashes, with extension>"`. Supported: `.png .jpg .jpeg .bmp .tga` (Image), `.mp3 .ogg .wav .flac` (Audio), `.fbx .gltf .glb .rbxm .rbxmx` (Model), `.mp4 .mov` (Video); others are skipped, hidden files ignored. `.rbxm`/`.rbxmx` files under `assets/animations/` upload as Animation instead (saved from Studio, see `chnlk-animation` §8); a saved animation anywhere else uploads as a Model and won't play.
