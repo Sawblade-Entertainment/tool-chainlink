@@ -1356,6 +1356,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("/health", s.auth(s.handleHealth))
 	mux.HandleFunc("/changes", s.auth(s.handleChanges))
 	mux.HandleFunc("/status", s.auth(s.handleStatus))
+	mux.HandleFunc("/locked", s.auth(s.handleLocked))
 	return mux
 }
 

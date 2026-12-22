@@ -131,7 +131,7 @@ chainlink serve -p 8014   # listen on another port (also --port)
 ```
 `serve` listens on the `port` in `chainlink.json`, or 8013. `-p` overrides it for this run, for example to serve two projects at once; set the plugin's Server URL to match (`http://localhost:8014`), and pass the same `-p` to `chainlink status`.
 
-While a Studio is connected, the plugin locks the place to it so Team Create collaborators can't sync into the same place at once and overwrite each other. The lock is a `ChainLinkLock` attribute on `ServerStorage`, which Team Create shares with everyone in the place. Another Studio that tries to connect (including a second Studio window of your own) shows "Locked by <user>" and won't sync until the holder disconnects. The lock is refreshed every 10 seconds and released on Disconnect or when Studio closes; one left behind by a Studio that crashed is ignored after 30 seconds. If two people connect at the same moment, the earlier one keeps the lock and the other stops before syncing anything.
+While a Studio is connected, the plugin locks the place to it so Team Create collaborators can't sync into the same place at once and overwrite each other. The lock is a `ChainLinkLock` attribute on `ServerStorage`, which Team Create shares with everyone in the place. Another Studio that tries to connect (including a second Studio window of your own) shows "Locked by <user>" and won't sync until the holder disconnects. The lock is refreshed every 10 seconds and released on Disconnect or when Studio closes; one left behind by a Studio that crashed is ignored after 30 seconds. If two people connect at the same moment, the earlier one keeps the lock and the other stops before syncing anything. A plugin that is kept out tells your `chainlink serve` who holds the lock, so `chainlink status` says `locked by <user>` instead of `no plugin connected` (with `--json`, `code` is `place-locked` and the plugin's entry in `clients` has `lockedBy`).
 
 ### Checking
 Type-check and lint the project without opening Studio, for example before syncing a change or from a script or coding agent:
@@ -165,7 +165,7 @@ chainlink status --wait          # wait until Studio has every change (up to --t
 chainlink status --json          # the same report as JSON
 chainlink status -p 8014         # ask a serve started with -p 8014
 ```
-It reports whether serve is running, which ChainLink plugins are connected and how many changes each has not applied yet, sync errors the plugin hit, and serve's recent warnings (such as a change that needs a serve restart). It exits 0 only when nothing is waiting in serve and every connected plugin has applied every change. Plugins installed before this command can't report sync errors; run `chainlink self-install` and restart Studio to update yours.
+It reports whether serve is running, which ChainLink plugins are connected and how many changes each has not applied yet, sync errors the plugin hit, and serve's recent warnings (such as a change that needs a serve restart). It exits 0 only when nothing is waiting in serve and every connected plugin has applied every change. Plugins installed before this command can't report sync errors, and older ones don't report a place lock either; run `chainlink self-install` and restart Studio to update yours.
 
 ### Dashboard
 Open a dashboard of your setup and the current project in your browser:

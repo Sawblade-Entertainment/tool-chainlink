@@ -28,6 +28,7 @@ local LOCK_ATTR = "ChainLinkLock"
 local LOCK_HEARTBEAT = 10 -- seconds between refreshes while connected
 local LOCK_STALE = 30 -- a lock not refreshed for this long was left by a closed Studio
 local LOCK_SETTLE = 1.5 -- wait for a rival claim to replicate before the first sync
+local LOCK_REPORT_EVERY = 5 -- seconds between reports of the same holder to serve
 
 -- ---------- State ----------
 
@@ -923,6 +924,28 @@ local function httpGet(url: string, token: string): (number, any)
     return res.StatusCode, HttpService:JSONDecode(res.Body)
 end
 
+local lockReported = "" -- the holder last reported to serve, "" for none
+local lockReportedAt = 0
+
+-- reportLock tells serve that another Studio holds the place, or with nil
+-- that none does any more, so `chainlink status` can say why no plugin is
+-- connected. Serve forgets a report after 30 seconds; the holder's heartbeat
+-- replicates here every LOCK_HEARTBEAT seconds and renews it.
+local function reportLock(lock: Lock?)
+    local user = if lock then lock.user else ""
+    if user == lockReported and (user == "" or now() - lockReportedAt < LOCK_REPORT_EVERY) then
+        return
+    end
+    lockReported = user
+    lockReportedAt = now()
+    local url = string.format("%s/locked?client=%s&user=%s", serverUrl(), clientId, HttpService:UrlEncode(user))
+    local token = tokenBox.Text
+    task.spawn(function()
+        -- Best effort: there may be no serve, or one too old to take reports.
+        pcall(httpGet, url, token)
+    end)
+end
+
 local function stop(tone: Tone, title: string, detail: string)
     generation += 1
     running = false
@@ -935,6 +958,7 @@ local function lostLock(lock: Lock)
     logLine(lock.user .. " holds the ChainLink lock; stopped syncing", "warn")
     stop("error", "Locked by " .. lock.user, lockedDetail(lock))
     lockShown = true
+    reportLock(lock)
 end
 
 -- checkLock keeps the lock while connected. It gives up to a rival that
@@ -1076,8 +1100,10 @@ local function connect()
     if rival then
         logLine("Can't connect: " .. rival.user .. " holds the ChainLink lock", "warn")
         showLocked(rival)
+        reportLock(rival)
         return
     end
+    reportLock(nil)
 
     generation += 1
     running = true
@@ -1111,6 +1137,7 @@ local function probe(reveal: boolean)
     if gen == generation then
         local host = hostOf(baseUrl)
         local rival = rivalLock()
+        reportLock(rival)
         if rival then
             showLocked(rival)
         elseif ok and code == 200 then
@@ -1173,6 +1200,7 @@ local lockConnection = ServerStorage:GetAttributeChangedSignal(LOCK_ATTR):Connec
         local rival = rivalLock()
         if rival then
             showLocked(rival)
+            reportLock(rival)
         elseif lockShown then
             task.spawn(probe, false)
         end

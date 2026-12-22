@@ -98,6 +98,9 @@ var (
 	codePluginNotConnected = declareCode("plugin-not-connected",
 		"`status` result: serve is running but no Studio plugin is connected to it.",
 		"Ask the user to open the place in Studio and press Connect in the ChainLink plugin, then run `chainlink status --wait`.")
+	codePlaceLocked = declareCode("place-locked",
+		"`status` result: no plugin is connected because another Studio holds the place's ChainLink lock; `lockedBy` of that entry in `clients` names its user.",
+		"Tell the user who holds the lock. Once that Studio disconnects (or 30 seconds after it closes) the user can press Connect; then run `chainlink status --wait`.")
 	codeSyncFailed = declareCode("sync-failed",
 		"`status` result: a connected plugin could not apply a change; `error` of that entry in `clients` says why.",
 		"Fix the cause, then ask the user to Disconnect and Connect in the ChainLink plugin, which syncs everything again.")

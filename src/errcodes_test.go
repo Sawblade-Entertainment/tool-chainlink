@@ -433,6 +433,12 @@ var codeScenarios = map[errorCode]func(t *testing.T) errorCode{
 	codePluginNotConnected: func(t *testing.T) errorCode {
 		return statusResultCode(t, serveNewServer(t, defaultConfig()), nil)
 	},
+	codePlaceLocked: func(t *testing.T) errorCode {
+		s := serveNewServer(t, defaultConfig())
+		return statusResultCode(t, s, func(ts *httptest.Server) {
+			statusReportLock(t, ts, "", "b", "Ada Lovelace") // as the locked-out plugin does
+		})
+	},
 	codeSyncFailed: func(t *testing.T) errorCode {
 		s := serveNewServer(t, defaultConfig())
 		return statusResultCode(t, s, func(ts *httptest.Server) {
@@ -711,6 +717,9 @@ func TestStatusCodeNamesWhatBlocksSync(t *testing.T) {
 		{"no clients", StatusResponse{}, codePluginNotConnected},
 		{"only a plugin that stopped polling", StatusResponse{Clients: []ClientStatus{{Error: "x"}}}, codePluginNotConnected},
 		{"no plugin, changes waiting", StatusResponse{Pending: 2}, codePluginNotConnected},
+		{"the only plugin is locked out", StatusResponse{Clients: []ClientStatus{{LockedBy: "Ada"}}}, codePlaceLocked},
+		{"locked out, changes waiting", StatusResponse{Pending: 2, Clients: []ClientStatus{{}, {LockedBy: "Ada"}}}, codePlaceLocked},
+		{"the holder is connected here too", StatusResponse{Clients: []ClientStatus{{Connected: true, Behind: 1}, {LockedBy: "Ada"}}}, codeSyncPending},
 		{"a plugin failed", StatusResponse{Clients: []ClientStatus{connected, {Connected: true, Error: "x"}}}, codeSyncFailed},
 		{"failed and behind", StatusResponse{Pending: 1, Clients: []ClientStatus{{Connected: true, Error: "x", Behind: 3}}}, codeSyncFailed},
 		{"behind", StatusResponse{Clients: []ClientStatus{{Connected: true, Behind: 1}}}, codeSyncPending},
