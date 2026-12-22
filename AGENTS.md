@@ -21,7 +21,7 @@ ChainLink is a Go CLI for Roblox development: a tool and package manager, a Robl
 | `make local` | Run the tests, build for this machine and install to `~/.chainlink/bin` |
 | `make` | Run the tests, then build every platform into `bin/` |
 
-CI (`.github/workflows/test.yml`) checks formatting, vets and tests on Linux, macOS and Windows. Run the same before you commit; `gofmt -l .` must print nothing:
+CI (`.github/workflows/test.yml`) checks formatting, vets and tests on Linux and Windows. macOS is not in CI, so run the tests on a Mac (with `-race`) before a release. Run the same before you commit; `gofmt -l .` must print nothing:
 
 ```bash
 cd src && gofmt -l . && go vet ./... && go test ./...

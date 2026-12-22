@@ -19,7 +19,9 @@ jobs:
       # Report every OS instead of stopping at the first failure.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # No macOS: GitHub often has no runner free, which fails the job and blocks
+        # releases. Run the tests on a Mac before releasing (see AGENTS.md).
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         shell: bash
