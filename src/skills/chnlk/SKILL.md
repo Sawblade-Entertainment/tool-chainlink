@@ -152,6 +152,8 @@ The user's Studio is usually already open and synced by a running `chainlink ser
 3. Read the warnings it lists. "restart serve to apply them" means roots, `[Package] Name` or `src/init.luau` changed and serve must be restarted.
 4. Stop any running play test and start a new one; a running test keeps the old code. The plugin's warnings and sync errors appear in Studio's output prefixed `[ChainLink]`.
 
+When a message, a `check` diagnostic, a line of Studio output or a behaviour ("my edit didn't show up") isn't explained above, search `references/errors.md` for a few words of it: one table of what is seen, its cause and what to do.
+
 ## Feature workflow
 
 1. Read `chain.toml` and neighbouring files; match their style and folder names.
