@@ -252,24 +252,102 @@ func TestBootstrapHelpers(t *testing.T) {
 		t.Error("shared must not be bootstrapped")
 	}
 
+	pkg := defaultConfig()
+	pkg.Roots = append(pkg.Roots, RootMapping{Dir: "src", Target: "ReplicatedStorage.packages.mylib", Package: true})
+	pkg.Packages = []GlobalPackageMapping{{PackageName: "scope_pkg/1.0.0/src", Target: "ReplicatedStorage.packages.pkg"}}
+
+	// rootInit and classify must agree: every root-level init is one classify
+	// does not sync, with the bootstrap on or off.
 	tests := []struct {
-		cfg  ProjectConfig
-		rel  string
-		want bool
+		name         string
+		cfg          ProjectConfig
+		rel          string
+		want         bool
+		target       string
+		bootstrapped bool
 	}{
-		{on, "server/init.server.luau", true},
-		{on, "client/init.client.luau", true},
-		{on, "server/init.luau", true},
-		{on, "server/Init.lua", true},
-		{on, "server/foo.luau", false},
-		{on, "server/sub/init.luau", false},
-		{on, "shared/init.luau", false},
-		{off, "server/init.server.luau", false},
+		{"on", on, "server/init.server.luau", true, "ServerScriptService", true},
+		{"on", on, "client/init.client.luau", true, "StarterPlayer.StarterPlayerScripts", true},
+		{"on", on, "server/init.luau", true, "ServerScriptService", true},
+		{"on", on, "server/Init.lua", true, "ServerScriptService", true},
+		{"on", on, "server/init.rbxmx", true, "ServerScriptService", true},
+		{"on", on, "shared/init.luau", true, "ReplicatedStorage.shared", false},
+		{"on", on, "first/init.client.luau", true, "ReplicatedFirst", false},
+		{"off", off, "server/init.server.luau", true, "ServerScriptService", false},
+		{"off", off, "client/init.luau", true, "StarterPlayer.StarterPlayerScripts", false},
+		{"on", on, "server/foo.luau", false, "", false},
+		{"on", on, "server/sub/init.luau", false, "", false},
+		{"on", on, "server/init.md", false, "", false},
+		{"on", on, "server/init.server.json", false, "", false},
+		{"on", on, "elsewhere/init.luau", false, "", false},
+		{"on", on, "server", false, "", false},
+		{"pkg", pkg, "src/init.luau", false, "", false},
+		{"pkg", pkg, pkgPrefix + "scope_pkg/1.0.0/src/init.luau", false, "", false},
 	}
 	for _, tt := range tests {
-		if got := isShadowedRootInit(tt.cfg, tt.rel); got != tt.want {
-			t.Errorf("isShadowedRootInit(bootstrap off=%v, %q) = %v, want %v", tt.cfg.DisableBootstrap, tt.rel, got, tt.want)
+		target, bootstrapped, got := rootInit(tt.cfg, tt.rel)
+		if got != tt.want || target != tt.target || bootstrapped != tt.bootstrapped {
+			t.Errorf("rootInit(%s, %q) = %q, %v, %v; want %q, %v, %v", tt.name, tt.rel, target, bootstrapped, got, tt.target, tt.bootstrapped, tt.want)
 		}
+		if got && classify(tt.cfg, tt.rel, false).Syncable {
+			t.Errorf("rootInit(%s, %q) is true for a file classify syncs", tt.name, tt.rel)
+		}
+	}
+}
+
+// A root-level init file is never synced, so the warning must not tell the
+// user to turn the bootstrap off: that does not sync it either.
+func TestFileEventRootInitWarning(t *testing.T) {
+	off := defaultConfig()
+	off.DisableBootstrap = true
+	for _, tc := range []struct {
+		name string
+		cfg  ProjectConfig
+		rel  string
+		want string // "" = no warning
+	}{
+		{"bootstrap on", defaultConfig(), "server/init.server.luau",
+			"server/init.server.luau is not synced: server/ already has an init script, ChainLink's embedded bootstrap. Give the file another name to sync it."},
+		{"bootstrap off", off, "server/init.server.luau",
+			"server/init.server.luau is not synced: an init file becomes its folder, and server/ is ServerScriptService itself. Give the file another name, or move it into a subfolder."},
+		{"plain root", defaultConfig(), "first/init.client.luau",
+			"first/init.client.luau is not synced: an init file becomes its folder, and first/ is ReplicatedFirst itself. Give the file another name, or move it into a subfolder."},
+		{"init in a subfolder", defaultConfig(), "server/sub/init.luau", ""},
+		{"not an init", defaultConfig(), "server/x.png", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			statusResetWarnings(t)
+			s := serveNewServer(t, tc.cfg)
+			serveWriteFile(t, s.root, tc.rel, "return 1")
+
+			_, ok := s.fileEvent(tc.rel, "CREATE")
+			var got []string
+			for _, w := range recentServeWarnings() {
+				got = append(got, w.Message)
+			}
+			if tc.want == "" {
+				if len(got) != 0 {
+					t.Errorf("warnings = %q, want none", got)
+				}
+				return
+			}
+			if ok {
+				t.Errorf("%s produced an event", tc.rel)
+			}
+			if len(got) != 1 || got[0] != tc.want {
+				t.Errorf("warnings = %q\nwant      %q", got, tc.want)
+			}
+			if strings.Contains(strings.Join(got, " "), "DisableBootstrap") {
+				t.Errorf("warning still advises DisableBootstrap: %q", got)
+			}
+
+			// Deleting the file is not worth a warning.
+			statusResetWarnings(t)
+			s.fileEvent(tc.rel, "DELETE")
+			if w := recentServeWarnings(); len(w) != 0 {
+				t.Errorf("DELETE warned: %+v", w)
+			}
+		})
 	}
 }
 
