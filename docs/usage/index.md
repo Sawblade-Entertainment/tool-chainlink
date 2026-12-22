@@ -146,6 +146,21 @@ chainlink check --json           # the result as one line of JSON
 
 It uses the `luau-lsp` tool from `[Tools]`, or `JohnnyMorganz/luau-lsp@1.70.1` when there is none, and downloads Roblox's API types to `~/.chainlink/cache` once a week. A `.luaurc` in the project still sets its own language mode and aliases, and `.vscode/settings.json` is passed to luau-lsp. A project that was never checked in strict mode can report many errors at first; pass the files you changed to see only theirs.
 
+### Expanding a script
+`serve` and `build` change every script before Studio gets it: they add a three-line header (`--!strict`, `--!native`, `--!optimize 2`), put the helper for each [macro](../luau%20flavor/macros.md) the script assigns from on its first line, and wrap `*Service.luau` and `*Controller.luau` files as `local mod = {} ... return mod`. To see the result, or to find which line of your file a Studio error is about:
+```bash
+chainlink expand server/DataService.luau             # the script as Studio has it
+chainlink expand server/DataService.luau --line 12   # prints server/DataService.luau:9
+chainlink expand server/DataService.luau --json      # source, offset, macros, wrapped, ...
+```
+`expand` runs the transform `serve` and `build` run, with the project's settings (so `DisableBootstrap = true` shows no wrapper), and what it prints is what they send. Run it in the project folder. The script goes to stdout exactly as Studio gets it, and one line on stderr says where the script is in Studio and how its line numbers relate to the file's.
+
+`--line N` takes a line number from Studio's Output or a stack trace and prints `file:line` instead of the script. A line that is not in your file is named instead: `header` for the three lines added above it, `mod wrapper` for the `return mod` added after the last line of a Service or Controller. Studio line 4 is line 1 of your file, but the macro helpers and `local mod = {}` start that line, so `expand` adds a note when the script has them: a stack frame there named `use`, `new` or `asset` is the helper. A line past the end of the script is an error (exit 1): Studio has another version of the file.
+
+With `--json` the result has `file`, `instance` (the script's path in Studio, as a stack trace names it), `class`, `offset` (a Studio line is the file's line plus `offset`: 3, or 0 for a file that starts with `--!strict` and has nothing injected), `macros` (the helpers injected), `wrapped`, `lines` and `source`. With `--line` it also has `line`, with `studio`, `kind` (`source`, `header` or `mod_wrapper`), `file_line` and `location` for a `source` line, `injected` (`macro_helper`, `mod_wrapper`) when injected code shares that line, and `text`.
+
+The file must be a `.luau` or `.lua` script; anything else is a usage error (exit 2). A script that `serve` doesn't sync is an error too (exit 1) that says why: a helper script in `tools/`, for example, is never sent to Studio, so nothing is added to it, it has no macros and its line numbers are its own. For a script in an installed package (given by its path under `~/.chainlink/packages`), `expand` prints what `serve` sends and warns that `build` copies a package's scripts as they are.
+
 ### Scripts and agents
 
 Every command takes `--json` and `-h`, so a script or coding agent can drive ChainLink without scraping text:

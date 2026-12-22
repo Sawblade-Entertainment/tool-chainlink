@@ -543,6 +543,14 @@ func (s *Server) activePackages() []GlobalPackageMapping {
 }
 
 func (s *Server) relPath(abs string) (string, bool) {
+	return syncRelPath(s.root, s.conf().Packages, abs)
+}
+
+// syncRelPath returns the path serve knows the file at abs by: relative to
+// the project root, with forward slashes, or under pkgPrefix for a file in one
+// of the project's installed packages. `chainlink expand` resolves its file
+// the same way, so both classify and transform it alike.
+func syncRelPath(root string, pkgs []GlobalPackageMapping, abs string) (string, bool) {
 	base := packagesBase()
 	if isUnder(base, abs) {
 		rel, err := filepath.Rel(base, abs)
@@ -550,14 +558,14 @@ func (s *Server) relPath(abs string) (string, bool) {
 			return "", false
 		}
 		rel = filepath.ToSlash(rel)
-		for _, p := range s.conf().Packages {
+		for _, p := range pkgs {
 			if rel == p.PackageName || strings.HasPrefix(rel, p.PackageName+"/") {
 				return pkgPrefix + rel, true
 			}
 		}
 		return "", false
 	}
-	rel, err := filepath.Rel(s.root, abs)
+	rel, err := filepath.Rel(root, abs)
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return "", false
 	}

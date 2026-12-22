@@ -48,6 +48,11 @@ chainlink check
 # Check that Studio has applied every synced change (--wait: wait until it has)
 chainlink status --wait
 
+# Print a script as Studio gets it (header, macro helpers, mod wrapper),
+# or map a line number from a Studio error to the file's line
+chainlink expand server/DataService.luau
+chainlink expand server/DataService.luau --line 12
+
 # Open a dashboard of your setup and this project in the browser
 chainlink ui
 
