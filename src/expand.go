@@ -116,7 +116,6 @@ func handleExpand(file string, studioLine int) error {
 	if strings.HasPrefix(rel, pkgPrefix) {
 		// Like the sourcemap, a package's files go by their absolute paths.
 		shown = abs
-		warnf("%s is in an installed package: this is what serve sends, while build copies a package's scripts as they are (nothing added, line numbers unchanged)", file)
 	}
 	res := expandResult{
 		File:     shown,
@@ -163,7 +162,7 @@ func handleExpand(file string, studioLine int) error {
 // rel is its synced path when known; arg is the path as it was given.
 func expandNotSynced(cfg ProjectConfig, arg, rel string, known bool) error {
 	if known {
-		if isShadowedRootInit(cfg, rel) {
+		if _, bootstrapped, ok := rootInit(cfg, rel); ok && bootstrapped {
 			return fmt.Errorf("%s is not synced: the init script of %s/ is ChainLink's embedded bootstrap", rel, relParent(rel))
 		}
 		if _, _, _, _, inRoot := mapPath(cfg, rel); inRoot {
@@ -213,7 +212,11 @@ func (l expandLine) sharedNote(res expandResult) string {
 func (res expandResult) summary() string {
 	head := fmt.Sprintf("%s -> %s (%s): ", res.File, res.Instance, res.Class)
 	if res.Offset == 0 && len(res.Macros) == 0 && !res.Wrapped {
-		return head + "nothing added (the file starts with --!strict), so Studio's line numbers are the file's"
+		why := "the file starts with --!strict"
+		if filepath.IsAbs(res.File) { // only an installed package's file goes by its absolute path
+			why = "an installed package's scripts are sent as they are"
+		}
+		return head + "nothing added (" + why + "), so Studio's line numbers are the file's"
 	}
 	added := fmt.Sprintf("Studio line N is file line N-%d", res.Offset)
 	if inj := injectedList(res); inj != "" {

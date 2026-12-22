@@ -24,6 +24,10 @@ When you run `chainlink publish`, the following happens:
 
 By default, ChainLink uses the standard package index. However, you can specify a custom registry in your `chain.toml` (though the current CLI implementation primarily derives the API from the registry index config).
 
+## Write Plain Luau
+
+`src/` is published as it is, and `serve` and `build` send an installed package's scripts to Studio unchanged. The `use`, `new` and `asset` macros and the `mod` wrapper for Services and Controllers are therefore not available in a published package: see [Inside a package](../luau%20flavor/packages.md#inside-a-package).
+
 ## Constraints
 - **Size Limit**: Packages must be under 2MB.
 - **Version Conflict**: You cannot publish a version that already exists in the registry.

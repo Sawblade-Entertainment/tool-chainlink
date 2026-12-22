@@ -19,6 +19,10 @@ chainlink expand server/DataService.luau --line 12   # prints server/DataService
 
 Without `--line` it prints the script exactly as `serve` and `build` send it, so you can see the header, which helpers were injected and the `mod` wrapper. With `--line N` it prints `file:line` for line N of an error or stack frame in Studio, or says that the line is injected: one of the header lines, or the `return mod` after the last line of a Service or Controller. For line 4 it prints your file's line 1 and notes the injected code that shares the line. `--json` gives the same as `source`, `offset`, `macros`, `wrapped` and `line`. See [Expanding a script](../usage/index.md#expanding-a-script).
 
+## Installed packages
+
+Macros are for your project's own scripts. `serve` and `build` send a script of an installed package to Studio exactly as it is on disk: no header, no macro helpers and no `mod` wrapper, so its line numbers are the file's own and `use`, `new` and `asset` are not defined inside it. See [Inside a package](packages.md#inside-a-package).
+
 ## Injected Globals
 
 ### `use "module"`

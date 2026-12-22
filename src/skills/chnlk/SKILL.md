@@ -65,7 +65,7 @@ PlaceId = 1234567890       # publish-place target
 UserId = 12345             # asset owner, or GroupId = ... (GroupId wins)
 ```
 
-Packages sync to `ReplicatedStorage.packages.<last part of scope/name>`; names containing `.` are skipped.
+Packages sync to `ReplicatedStorage.packages.<last part of scope/name>`; names containing `.` are skipped. `serve` and `build` send an installed package's scripts unchanged (no header, macros or `mod` wrapper), so code in a package is plain Luau: `require(script.X)`, `game:GetService`, `Instance.new`.
 
 `chainlink install` writes `chain.lock` beside `chain.toml`, the SHA-256 of every tool and package download: commit it, never edit it by hand. A later download that differs fails (exit 1, both hashes in the error); stop and ask the user instead of running `chainlink install --repin`, which pins whatever is served now. `install --dry-run --json` lists each item's `pinned`.
 
@@ -84,7 +84,7 @@ Defaults; override with `roots` (and `port`) in `chainlink.json`. Keep whatever 
 | `src/` | `ReplicatedStorage.packages.<Package.Name>` when `src/init.luau` exists |
 | `assets.lock.json` | `ReplicatedStorage.assets` (path → `rbxassetid://` map) |
 
-File types: `.luau`/`.lua` → ModuleScript, `*.server.luau` → Script, `*.client.luau` → LocalScript, `.json` → ModuleScript, `.txt` → StringValue, `.rbxm`/`.rbxmx` → Model. `init.luau` becomes its folder's instance (not allowed at the root of `client/` or `server/`).
+File types: `.luau`/`.lua` → ModuleScript, `*.server.luau` → Script, `*.client.luau` → LocalScript, `.json` → ModuleScript, `.txt` → StringValue, `.rbxm`/`.rbxmx` → Model. `init.luau` becomes its folder's instance, so one at the top of a root folder (`server/init.server.luau`, `shared/init.luau`) is never synced, bootstrap on or off: give it another name or put it in a subfolder.
 
 Every script gets `--!strict`, `--!native`, `--!optimize 2` prepended unless it already starts with `--!strict`, so write strict-typed Luau and don't add the flags yourself.
 

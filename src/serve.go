@@ -583,8 +583,8 @@ func (s *Server) fileEvent(rel string, op string) (Event, bool) {
 	cfg := s.conf()
 	c := classify(cfg, rel, false)
 	if !c.Syncable {
-		if op != "DELETE" && isShadowedRootInit(cfg, rel) {
-			serveWarnf("%s is ignored because the embedded bootstrap is enabled (set DisableBootstrap = true in %s to use it)", rel, chainTomlName)
+		if op != "DELETE" {
+			warnRootInit(cfg, rel)
 		}
 		return Event{}, false
 	}
@@ -631,16 +631,49 @@ func (s *Server) fileEvent(rel string, op string) (Event, bool) {
 	return ev, true
 }
 
-// isShadowedRootInit reports whether rel is e.g. server/init.server.luau while bootstrap is on.
-func isShadowedRootInit(cfg ProjectConfig, rel string) bool {
-	dir, file := filepath.Split(filepath.FromSlash(rel))
-	dir = strings.Trim(filepath.ToSlash(dir), "/")
-	if !isBootstrapped(cfg, dir) {
-		return false
+// rootInit reports whether rel is an init file at the top of a root folder
+// (server/init.server.luau, shared/init.luau), and that root's target.
+// classify never syncs such a file, with the bootstrap on or off: an init file
+// becomes its folder's instance, and the folder here is the root's target
+// itself or, in a bootstrapped root, the embedded init script. A package root
+// is the exception: its init is the package's instance.
+func rootInit(cfg ProjectConfig, rel string) (target string, bootstrapped, ok bool) {
+	target, base, rest, bootstrapped, mapped := mapPath(cfg, rel)
+	if !mapped || rest == "" || strings.Contains(rest, "/") {
+		return "", false, false
 	}
-	stem := strings.TrimSuffix(file, filepath.Ext(file))
-	stem = strings.TrimSuffix(strings.TrimSuffix(stem, ".server"), ".client")
-	return strings.EqualFold(stem, "init")
+	if !bootstrapped && len(base) > 0 {
+		return "", false, false // package root
+	}
+	ext := strings.ToLower(filepath.Ext(rest))
+	switch ext {
+	case ".luau", ".lua", ".json", ".txt", ".rbxmx", ".rbxm":
+	default:
+		return "", false, false
+	}
+	stem := rest[:len(rest)-len(ext)]
+	if ext == ".luau" || ext == ".lua" {
+		stem = strings.TrimSuffix(strings.TrimSuffix(stem, ".server"), ".client")
+	}
+	if !strings.EqualFold(stem, "init") {
+		return "", false, false
+	}
+	return target, bootstrapped, true
+}
+
+// warnRootInit says why a root-level init file is not synced and what to do
+// about it. Turning the bootstrap off does not sync it (see rootInit).
+func warnRootInit(cfg ProjectConfig, rel string) {
+	target, bootstrapped, ok := rootInit(cfg, rel)
+	if !ok {
+		return
+	}
+	dir := relParent(rel)
+	if bootstrapped {
+		serveWarnf("%s is not synced: %s/ already has an init script, ChainLink's embedded bootstrap. Give the file another name to sync it.", rel, dir)
+		return
+	}
+	serveWarnf("%s is not synced: an init file becomes its folder, and %s/ is %s itself. Give the file another name, or move it into a subfolder.", rel, dir, target)
 }
 
 // removeDir emits deletes for a removed directory. If a file outside the

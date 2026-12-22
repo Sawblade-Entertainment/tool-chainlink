@@ -118,12 +118,10 @@ func TestExpandPrintsWhatServeAndBuildSend(t *testing.T) {
 					pkg = append(pkg, strings.TrimPrefix(ev.Path, pkgPrefix+"scope_pkg/1.0.0/"))
 				} else {
 					project = append(project, ev.Path)
-					// build keeps an installed package's scripts as they are
-					// (TestSyncDirPackagesNotParsed), so only project files
-					// are compared with it.
-					if got, ok := built[ev.Path]; !ok || got != ev.Source {
-						t.Errorf("%s: build wrote\n%q\nserve syncs\n%q", ev.Path, got, ev.Source)
-					}
+				}
+				// arg is also how build names the file it wrote.
+				if got, ok := built[arg]; !ok || got != ev.Source {
+					t.Errorf("%s: build wrote\n%q\nserve syncs\n%q", ev.Path, got, ev.Source)
 				}
 
 				res := expandJSON(t, arg)
@@ -256,6 +254,13 @@ func TestExpandResult(t *testing.T) {
 	pkgFile := filepath.Join(packagesBase(), "scope_pkg", "1.0.0", "src", "HelperService.luau")
 	if res = expandJSON(t, pkgFile); res.File != pkgFile || res.Instance != "ReplicatedStorage.packages.pkg.HelperService" {
 		t.Errorf("package file: %+v", res)
+	}
+	// Nothing is added to it, though it is named like a Service and uses a macro.
+	if res.Source != expandPackageFiles["src/HelperService.luau"] || res.Offset != 0 || len(res.Macros) != 0 || res.Wrapped {
+		t.Errorf("package file changed: %+v", res)
+	}
+	if sum := res.summary(); !strings.Contains(sum, "installed package") {
+		t.Errorf("package file summary = %q", sum)
 	}
 }
 

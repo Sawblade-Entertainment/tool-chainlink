@@ -33,6 +33,26 @@ Paths starting with `./` or `../` resolve relative to the current script's locat
 ### 4. Absolute/Special Resolution
 Paths starting with `@` are handled as special absolute paths (depending on project configuration).
 
+## Inside a Package
+
+The Luau flavor is for your project's own scripts. An installed package is plain Luau, and `chainlink serve` and `chainlink build` both copy its scripts into `ReplicatedStorage.packages` exactly as they are on disk:
+
+- no `--!strict`, `--!native`, `--!optimize 2` header, so an error's line number is the line in the package's file;
+- no [macro](macros.md) helpers, so `use`, `new` and `asset` are not defined in a package's script;
+- no `local mod = {} ... return mod` wrapper, even for a file named `*Service.luau` or `*Controller.luau`.
+
+Packages come from a Wally registry and are often someone else's code, so ChainLink does not rewrite them. `chainlink publish` uploads `src/` unchanged, and a model build (`chainlink build mylib.rbxm`) writes it unchanged too.
+
+When you write a package, use what plain Luau has:
+
+```lua
+local Players = game:GetService("Players") -- not use "Players"
+local Signal = require(script.Parent.Signal) -- not use "./Signal"
+local part = Instance.new("Part") -- not new "Part"
+```
+
+While you develop a package, its `src/` is one of your own project's roots (see [Configuration](../setup/configuration.md)), so `serve` and a place build still apply the flavor to it there. A macro that works in your own place is missing for everyone who installs the package, so keep `src/` to plain Luau.
+
 ## Best Practices
 
 - **Top-of-File**: Always place your `use` calls at the very beginning of the script to ensure dependencies are loaded before any logic executes.

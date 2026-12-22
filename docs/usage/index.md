@@ -197,7 +197,7 @@ chainlink expand server/DataService.luau --json      # source, offset, macros, w
 
 With `--json` the result has `file`, `instance` (the script's path in Studio, as a stack trace names it), `class`, `offset` (a Studio line is the file's line plus `offset`: 3, or 0 for a file that starts with `--!strict` and has nothing injected), `macros` (the helpers injected), `wrapped`, `lines` and `source`. With `--line` it also has `line`, with `studio`, `kind` (`source`, `header` or `mod_wrapper`), `file_line` and `location` for a `source` line, `injected` (`macro_helper`, `mod_wrapper`) when injected code shares that line, and `text`.
 
-The file must be a `.luau` or `.lua` script; anything else is a usage error (exit 2). A script that `serve` doesn't sync is an error too (exit 1) that says why: a helper script in `tools/`, for example, is never sent to Studio, so nothing is added to it, it has no macros and its line numbers are its own. For a script in an installed package (given by its path under `~/.chainlink/packages`), `expand` prints what `serve` sends and warns that `build` copies a package's scripts as they are.
+The file must be a `.luau` or `.lua` script; anything else is a usage error (exit 2). A script that `serve` doesn't sync is an error too (exit 1) that says why: a helper script in `tools/`, for example, is never sent to Studio, so nothing is added to it, it has no macros and its line numbers are its own. For a script in an installed package (given by its path under `~/.chainlink/packages`), `expand` prints the file unchanged: `serve` and `build` both send a package's scripts as they are.
 
 ### Scripts and agents
 

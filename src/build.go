@@ -296,6 +296,16 @@ func assignsFrom(source, name string) bool {
 	}
 }
 
+// isPackageScript reports whether fullRel, a path as classify takes it, is a
+// file of an installed package (under pkgPrefix). Such a script goes to Studio
+// as it is on disk: no header, no macro helpers, no `mod` wrapper. Packages
+// are plain Luau from a Wally registry, often someone else's, and `chainlink
+// publish` and a model build ship a package's source unchanged too, so the
+// flavor is for the project's own scripts.
+func isPackageScript(fullRel string) bool {
+	return strings.HasPrefix(fullRel, pkgPrefix)
+}
+
 // expansion is a script as Studio gets it, with what was added to the file to
 // make it. `chainlink expand` prints it and maps Studio's line numbers back.
 type expansion struct {
@@ -317,8 +327,12 @@ func parseScript(cfg ProjectConfig, source string, fullRel string) string {
 // first line, so the only lines added above the code are addLuauHeader's:
 // line N of the file is line N+3 in Studio, or line N when the file starts
 // with --!strict and nothing is injected. Each injected statement ends in ';'
-// so a first line starting with '(' is not read as a call on it.
+// so a first line starting with '(' is not read as a call on it. A script of
+// an installed package is returned as it is (see isPackageScript).
 func expandScript(cfg ProjectConfig, source string, fullRel string) expansion {
+	if isPackageScript(fullRel) {
+		return expansion{Source: source}
+	}
 	var e expansion
 	var prefix strings.Builder
 	for _, g := range InjectGlobals {
@@ -414,8 +428,6 @@ func (b *Builder) syncDir(absDir, target, relPrefix string) {
 				setProp(inst, "Value", String(data))
 			case ext == ".json":
 				setSource(inst, jsonSource(data))
-			case isPackage:
-				setSource(inst, string(data))
 			default:
 				setSource(inst, parseScript(b.cfg, string(data), fullRel))
 			}
