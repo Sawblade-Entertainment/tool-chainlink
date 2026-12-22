@@ -56,7 +56,8 @@ chainlink self-install
 
 # Install the Claude Code skills bundled with ChainLink to ~/.claude/skills
 # (--project: ./.claude/skills plus a ChainLink section in ./AGENTS.md,
-#  --path <dir>: another directory, --force: replace changed skills)
+#  which ./CLAUDE.md is made to import; --path <dir>: another directory;
+#  --force: replace changed skills)
 chainlink skills
 chainlink skills --project
 

@@ -28,7 +28,7 @@ Tool/package manager, Studio sync server, Open Cloud uploader and Luau flavor (b
 | `chainlink assets [--dry-run] [--api-key K]` | Upload new/changed files in `assets/` to Roblox |
 | `chainlink publish-place [--place ID] [--draft] [--api-key K] [file]` | Publish a `.rbxl`/`.rbxlx` (or, with no file, a build of this project) to `[Roblox] PlaceId` |
 | `chainlink self-install` | Install to `~/.chainlink/bin`, add to PATH, install Studio plugin |
-| `chainlink skills [names] [--project] [--path DIR] [--force]` | Install these skills to `~/.claude/skills` (`--project`: `./.claude/skills` plus a ChainLink section in `./AGENTS.md`) |
+| `chainlink skills [names] [--project] [--path DIR] [--force]` | Install these skills to `~/.claude/skills` (`--project`: `./.claude/skills` plus a ChainLink section in `./AGENTS.md`, which `./CLAUDE.md` is made to import) |
 | `chainlink update [--check] [--force]` | Update chainlink from GitHub releases (also refreshes the Studio plugin) |
 | `chainlink version` | Print the version |
 | `chainlink help [command]` | Usage; `chainlink help --json` describes every command, flag, default and exit code |

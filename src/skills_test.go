@@ -429,9 +429,48 @@ func TestSkillsProjectWritesAgents(t *testing.T) {
 func TestSkillsWithoutProjectLeavesAgentsAlone(t *testing.T) {
 	for _, args := range [][]string{nil, {"--path", "elsewhere"}} {
 		dir := skillsInProject(t, args...)
-		if _, err := os.Stat(filepath.Join(dir, agentsFileName)); !os.IsNotExist(err) {
-			t.Errorf("skills %v wrote AGENTS.md (%v)", args, err)
+		for _, name := range []string{agentsFileName, claudeFileName} {
+			if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+				t.Errorf("skills %v wrote %s (%v)", args, name, err)
+			}
 		}
+	}
+}
+
+func TestSkillsProjectWritesClaudeImport(t *testing.T) {
+	dir := skillsInProject(t, "--project")
+	p := filepath.Join(dir, claudeFileName)
+	want := claudeImport + "\n"
+	if got, err := os.ReadFile(p); err != nil || string(got) != want {
+		t.Fatalf("CLAUDE.md = %q, %v; want %q", got, err, want)
+	}
+
+	// Running again reports that, as JSON too, and leaves both files as they are.
+	agents, _ := os.ReadFile(filepath.Join(dir, agentsFileName))
+	var r skillsResult
+	code, out, _ := runCLI(t, "skills", "--project", "--json")
+	oneJSONLine(t, out, &r)
+	if code != exitOK || r.ClaudeFile != "up_to_date" || r.AgentsFile != "up_to_date" || !strings.Contains(out, `"claude_file":"up_to_date"`) {
+		t.Errorf("rerun: code %d, %s", code, out)
+	}
+	if got, _ := os.ReadFile(p); string(got) != want {
+		t.Errorf("rerun changed CLAUDE.md: %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, agentsFileName)); string(got) != string(agents) {
+		t.Errorf("rerun changed AGENTS.md: %q", got)
+	}
+
+	// A CLAUDE.md the project already had only gains the import.
+	if err := os.WriteFile(p, []byte("# Game\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = runCLI(t, "skills", "--project", "--json")
+	oneJSONLine(t, out, &r)
+	if code != exitOK || r.ClaudeFile != "added" {
+		t.Errorf("existing CLAUDE.md: code %d, %s", code, out)
+	}
+	if got, _ := os.ReadFile(p); string(got) != claudeImport+"\n\n# Game\n" {
+		t.Errorf("existing CLAUDE.md = %q", got)
 	}
 }
 
@@ -461,6 +500,125 @@ func TestWriteAgentsSectionExistingFile(t *testing.T) {
 				t.Errorf("AGENTS.md =\n%q\nwant\n%q", got, c.after)
 			}
 		})
+	}
+}
+
+func TestWriteClaudeImportExistingFile(t *testing.T) {
+	const bom = "\uFEFF"
+	cases := []struct {
+		name, before, after string
+	}{
+		{"adds the import above the rest", "# Game\n\nBe nice.\n", "@AGENTS.md\n\n# Game\n\nBe nice.\n"},
+		{"fills an empty file", "", "@AGENTS.md\n"},
+		{"fills a blank file", "\n\n", "@AGENTS.md\n"},
+		{"keeps CRLF line endings", "# Game\r\nBe nice.\r\n", "@AGENTS.md\r\n\r\n# Game\r\nBe nice.\r\n"},
+		{"keeps a byte order mark first", bom + "# Game\n", bom + "@AGENTS.md\n\n# Game\n"},
+		{"keeps a file with no final newline", "# Game", "@AGENTS.md\n\n# Game"},
+		{"leaves an import on its own line", "# Game\n\n@AGENTS.md\n", ""},
+		{"leaves an import as the whole file", "@AGENTS.md", ""},
+		{"leaves an import inside a sentence", "# Game\nRead @./AGENTS.md before you start.\n", ""},
+		{"leaves an import after a code block", "```sh\nmake test\n```\n\n@AGENTS.md\n", ""},
+		{"adds when the import is in a code span", "Write `@AGENTS.md` to import it.\n", "@AGENTS.md\n\nWrite `@AGENTS.md` to import it.\n"},
+		{"adds when the import is in a code block", "```\n@AGENTS.md\n```\n", "@AGENTS.md\n\n```\n@AGENTS.md\n```\n"},
+		{"adds when another file is imported", "@docs/AGENTS.md\n@README.md\n", "@AGENTS.md\n\n@docs/AGENTS.md\n@README.md\n"},
+		{"adds when AGENTS.md is only named", "See AGENTS.md, or mail me@AGENTS.md.\n", "@AGENTS.md\n\nSee AGENTS.md, or mail me@AGENTS.md.\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := filepath.Join(dir, claudeFileName)
+			if err := os.WriteFile(p, []byte(c.before), 0644); err != nil {
+				t.Fatal(err)
+			}
+			want, wantResult := c.after, "added"
+			if want == "" {
+				want, wantResult = c.before, "up_to_date"
+			}
+			if got, err := writeClaudeImport(dir); err != nil || got != wantResult {
+				t.Errorf("writeClaudeImport = %q, %v; want %q", got, err, wantResult)
+			}
+			if got, _ := os.ReadFile(p); string(got) != want {
+				t.Errorf("CLAUDE.md =\n%q\nwant\n%q", got, want)
+			}
+
+			// Running again changes nothing.
+			if got, err := writeClaudeImport(dir); err != nil || got != "up_to_date" {
+				t.Errorf("rerun: writeClaudeImport = %q, %v; want up_to_date", got, err)
+			}
+			if got, _ := os.ReadFile(p); string(got) != want {
+				t.Errorf("rerun changed CLAUDE.md:\n%q\nwant\n%q", got, want)
+			}
+		})
+	}
+}
+
+func TestImportsAgents(t *testing.T) {
+	cases := []struct {
+		text string
+		want bool
+	}{
+		{"@AGENTS.md", true},
+		{"\t@AGENTS.md  \r\n", true},
+		{"- Rules: @AGENTS.md and `@README.md`\n", true},
+		{"`code` @./AGENTS.md ``more ` code``\n", true},
+		{"~~~\ncode\n~~~\n@AGENTS.md\n", true},
+		{"```` md\n```\n@AGENTS.md\n```\n````\n@AGENTS.md\n", true},
+		{"```@AGENTS.md``` is a span, not a fence\n@AGENTS.md\n", true},
+		{"an unclosed ` backtick, then @AGENTS.md\n", true},
+		{"", false},
+		{"@AGENTS.md.\n", false},
+		{"@agents.md\n", false},
+		{"(@AGENTS.md)\n", false},
+		{"``@AGENTS.md `` and ` @AGENTS.md `\n", false},
+		{"  ```\n  @AGENTS.md\n  ```\n", false},
+		{"~~~\n@AGENTS.md\n```\n@AGENTS.md\n", false},
+		{"```` md\n```\n@AGENTS.md\n```\n@AGENTS.md\n````\n", false},
+		{"```\nnever closed\n@AGENTS.md\n", false},
+	}
+	for _, c := range cases {
+		if got := importsAgents(c.text); got != c.want {
+			t.Errorf("importsAgents(%q) = %v, want %v", c.text, got, c.want)
+		}
+	}
+}
+
+func TestWriteClaudeImportLeavesLinks(t *testing.T) {
+	dir := t.TempDir()
+	agents := filepath.Join(dir, agentsFileName)
+	other := filepath.Join(dir, "shared.md")
+	for _, p := range []string{agents, other} {
+		if err := os.WriteFile(p, []byte("# Rules\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(dir, claudeFileName)
+
+	// A CLAUDE.md that is a link to AGENTS.md already loads it. Writing the
+	// import through the link would make AGENTS.md import itself.
+	if err := os.Symlink(agentsFileName, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if got, err := writeClaudeImport(dir); err != nil || got != "up_to_date" {
+		t.Errorf("link to AGENTS.md: %q, %v; want up_to_date", got, err)
+	}
+
+	// A link to any other file is not written through either.
+	for _, target := range []string{"shared.md", "missing.md"} {
+		os.Remove(link)
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := writeClaudeImport(dir); err != nil || got != "left_alone" {
+			t.Errorf("link to %s: %q, %v; want left_alone", target, got, err)
+		}
+	}
+	for _, p := range []string{agents, other} {
+		if got, _ := os.ReadFile(p); string(got) != "# Rules\n" {
+			t.Errorf("%s was written through the link: %q", filepath.Base(p), got)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "missing.md")); !os.IsNotExist(err) {
+		t.Errorf("missing.md was created through the link (%v)", err)
 	}
 }
 
