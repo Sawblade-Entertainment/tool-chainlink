@@ -50,7 +50,7 @@ func parseSkillsArgs(args []string) (skillsOptions, error) {
 	var o skillsOptions
 	fs := newFlags("skills", "[names] [--project | --path <dir>] [--force]")
 	fs.StringVar(&o.Path, "path", "", "install into this skills directory")
-	fs.BoolVar(&o.Project, "project", false, "install into ./.claude/skills, and add a ChainLink section to ./AGENTS.md")
+	fs.BoolVar(&o.Project, "project", false, "install into ./.claude/skills, add a ChainLink section to ./AGENTS.md, and make ./CLAUDE.md import it")
 	fs.BoolVar(&o.Force, "force", false, "replace installed skills that differ from this version")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -262,6 +262,9 @@ type skillsResult struct {
 	// AgentsFile is what --project did to AGENTS.md: created, added, updated,
 	// up_to_date or left_alone.
 	AgentsFile string `json:"agents_file,omitempty"`
+	// ClaudeFile is what --project did to CLAUDE.md so that it imports
+	// AGENTS.md: created, added, up_to_date or left_alone.
+	ClaudeFile string `json:"claude_file,omitempty"`
 }
 
 func handleSkills(args []string) error {
@@ -283,6 +286,9 @@ func handleSkills(args []string) error {
 	}
 	if o.Project {
 		if res.AgentsFile, err = writeAgentsSection(cwd); err != nil {
+			return err
+		}
+		if res.ClaudeFile, err = writeClaudeImport(cwd); err != nil {
 			return err
 		}
 	}
@@ -351,6 +357,166 @@ func writeAgentsSection(dir string) (string, error) {
 	}
 	status(verb, sgrGreen, "%s %s", agentsFileName, dim("(ChainLink section)"))
 	return strings.ToLower(verb), nil
+}
+
+const (
+	claudeFileName = "CLAUDE.md"
+	// claudeImport is the line that makes Claude Code load AGENTS.md along
+	// with the CLAUDE.md it is in.
+	claudeImport = "@" + agentsFileName
+)
+
+// writeClaudeImport makes dir/CLAUDE.md import AGENTS.md, so Claude Code loads
+// the ChainLink section. Claude Code reads AGENTS.md by itself only from
+// v2.1.277, and only when there is no CLAUDE.md, .claude/CLAUDE.md or
+// CLAUDE.local.md in the project or above it
+// (https://code.claude.com/docs/en/memory#agents-md); an import works in every
+// version and beside those files. A missing CLAUDE.md is created holding only
+// the import. One that doesn't import AGENTS.md gets the import as its first
+// line and is otherwise left as it is. One that imports it already, or is a
+// link to AGENTS.md, is not touched.
+func writeClaudeImport(dir string) (string, error) {
+	p := filepath.Join(dir, claudeFileName)
+	info, err := os.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := os.WriteFile(p, []byte(claudeImport+"\n"), 0644); err != nil {
+			return "", fmt.Errorf("failed to write %s: %w", p, err)
+		}
+		status("Created", sgrGreen, "%s %s", claudeFileName, dim("(imports "+agentsFileName+")"))
+		return "created", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to read %s: %w", p, err)
+	}
+	upToDate := func() (string, error) {
+		status("Up to date", sgrBlue, "%s %s", claudeFileName, dim("(imports "+agentsFileName+")"))
+		return "up_to_date", nil
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		// Writing would change the file the link points to, which may be
+		// AGENTS.md itself or a file outside the project.
+		target, targetErr := os.Stat(p)
+		agents, agentsErr := os.Stat(filepath.Join(dir, agentsFileName))
+		if targetErr == nil && agentsErr == nil && os.SameFile(target, agents) {
+			return upToDate()
+		}
+		warnf("%s is a link, so it was left alone; add a line with %s to the file it points to",
+			claudeFileName, claudeImport)
+		return "left_alone", nil
+	}
+
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return "", fmt.Errorf("failed to read %s: %w", p, err)
+	}
+	// The import goes after a byte order mark, which has to stay first.
+	text := string(data)
+	body := strings.TrimPrefix(text, "\uFEFF")
+	if importsAgents(body) {
+		return upToDate()
+	}
+	updated := text[:len(text)-len(body)] + claudeImport
+	if strings.TrimSpace(body) == "" {
+		updated += "\n"
+	} else {
+		nl := "\n"
+		if strings.Contains(body, "\r\n") {
+			nl = "\r\n"
+		}
+		updated += nl + nl + body
+	}
+	if err := os.WriteFile(p, []byte(updated), info.Mode().Perm()); err != nil {
+		return "", fmt.Errorf("failed to write %s: %w", p, err)
+	}
+	status("Added", sgrGreen, "%s %s", claudeFileName, dim("("+claudeImport+" import)"))
+	return "added", nil
+}
+
+// importsAgents reports whether the CLAUDE.md text imports the AGENTS.md
+// beside it: @AGENTS.md or @./AGENTS.md as a word of its own. Like Claude
+// Code, it skips fenced code blocks and code spans, where the text is literal.
+// When in doubt it answers no: a second import is harmless, a missing one
+// means the section is never loaded.
+func importsAgents(text string) bool {
+	fence := "" // the marker that opened the code block we are in
+	for line := range strings.Lines(text) {
+		trimmed := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if marker := fenceMarker(trimmed); marker != "" {
+			fence = marker
+			continue
+		}
+		for word := range strings.FieldsSeq(withoutCodeSpans(line)) {
+			if word == claudeImport || word == "@./"+agentsFileName {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// fenceMarker returns the run of three or more backticks or tildes that line
+// starts with, which opens a fenced code block, or "". Backticks followed by
+// more backticks later in the line are a code span, not a fence.
+func fenceMarker(line string) string {
+	for _, c := range []string{"`", "~"} {
+		n := len(line) - len(strings.TrimLeft(line, c))
+		if n >= 3 && !(c == "`" && strings.Contains(line[n:], "`")) {
+			return line[:n]
+		}
+	}
+	return ""
+}
+
+// withoutCodeSpans replaces each `code span` in line with a space. A span
+// starts at a run of backticks and ends at the next run of the same length.
+func withoutCodeSpans(line string) string {
+	var out strings.Builder
+	for i := 0; i < len(line); {
+		if line[i] != '`' {
+			out.WriteByte(line[i])
+			i++
+			continue
+		}
+		n := 1
+		for i+n < len(line) && line[i+n] == '`' {
+			n++
+		}
+		end := closingBackticks(line, i+n, n)
+		if end < 0 { // no closing run: the backticks are plain text
+			out.WriteString(line[i : i+n])
+			i += n
+			continue
+		}
+		out.WriteByte(' ')
+		i = end + n
+	}
+	return out.String()
+}
+
+// closingBackticks returns the index of the first run of exactly n backticks
+// in line at or after from, or -1.
+func closingBackticks(line string, from, n int) int {
+	for i := from; i < len(line); {
+		if line[i] != '`' {
+			i++
+			continue
+		}
+		run := 1
+		for i+run < len(line) && line[i+run] == '`' {
+			run++
+		}
+		if run == n {
+			return i
+		}
+		i += run
+	}
+	return -1
 }
 
 func installSkills(o skillsOptions, target string) (skillsResult, error) {
