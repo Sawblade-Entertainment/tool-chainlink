@@ -179,6 +179,7 @@ type installFakeGitHub struct {
 	repo      string
 	tags      map[string][]string // tag -> asset names
 	files     map[string][]byte   // asset name -> body
+	digests   map[string]string   // asset name -> the digest the API reports, if any
 	failDL    atomic.Bool
 	requests  atomic.Int64
 	downloads atomic.Int64
@@ -202,7 +203,7 @@ func installNewFakeGitHub(t *testing.T, repo string) *installFakeGitHub {
 			}
 			var rel GitHubRelease
 			for _, n := range names {
-				rel.Assets = append(rel.Assets, GitHubAsset{Name: n, BrowserDownloadURL: g.srv.URL + "/dl/" + n})
+				rel.Assets = append(rel.Assets, GitHubAsset{Name: n, BrowserDownloadURL: g.srv.URL + "/dl/" + n, Digest: g.digests[n]})
 			}
 			json.NewEncoder(w).Encode(rel)
 		case strings.HasPrefix(r.URL.Path, "/dl/"):

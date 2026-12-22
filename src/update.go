@@ -237,11 +237,17 @@ type updateResult struct {
 	Binary          string `json:"binary,omitempty"` // where the new binary went
 	// RefreshSkills are commands that update skills installed by this version.
 	RefreshSkills []string `json:"refresh_skills,omitempty"`
+	// SHA256 is the hash of the binary that was installed, and VerifiedBy what
+	// it was checked against: "SHA256SUMS" (the release's checksum file)
+	// and/or "github-digest". No VerifiedBy: nothing vouched for the download.
+	SHA256     string   `json:"sha256,omitempty"`
+	VerifiedBy []string `json:"verified_by,omitempty"`
 }
 
 // handleUpdate replaces ~/.chainlink/bin/chainlink with the latest release
 // binary for this platform, then lets the new binary refresh the Studio plugin
-// and download the Lune release it was built with.
+// and download the Lune release it was built with. The binary is checked
+// against the release's SHA256SUMS before it is installed.
 func handleUpdate(args []string) error {
 	fs := newFlags("update", "[--check] [--force]")
 	check := fs.Bool("check", false, "only report whether an update is available")
@@ -307,6 +313,9 @@ func handleUpdate(args []string) error {
 	downloaded := filepath.Join(staging, assetName)
 	if err := downloadFile(asset.BrowserDownloadURL, downloaded); err != nil {
 		return fmt.Errorf("failed to download %s: %w", assetName, err)
+	}
+	if res.SHA256, res.VerifiedBy, err = verifyReleaseBinary(rel, asset, downloaded, staging); err != nil {
+		return err
 	}
 	if !isReleaseExecutable(downloaded, runtime.GOOS) {
 		return fmt.Errorf("downloaded %s is not an executable", assetName)

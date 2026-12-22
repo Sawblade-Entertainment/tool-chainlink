@@ -97,23 +97,23 @@ func TestConfirmNotInteractive(t *testing.T) {
 func TestParseInstallArgs(t *testing.T) {
 	tests := []struct {
 		args    []string
-		yes     bool
-		dryRun  bool
+		want    installOptions
 		wantErr bool
 	}{
-		{nil, false, false, false},
-		{[]string{"-y"}, true, false, false},
-		{[]string{"--yes"}, true, false, false},
-		{[]string{"-y", "-y"}, true, false, false},
-		{[]string{"--dry-run"}, false, true, false},
-		{[]string{"--dry-run", "-y"}, true, true, false},
-		{[]string{"--force"}, false, false, true},
-		{[]string{"selene"}, false, false, true},
+		{nil, installOptions{}, false},
+		{[]string{"-y"}, installOptions{Yes: true}, false},
+		{[]string{"--yes"}, installOptions{Yes: true}, false},
+		{[]string{"-y", "-y"}, installOptions{Yes: true}, false},
+		{[]string{"--dry-run"}, installOptions{DryRun: true}, false},
+		{[]string{"--dry-run", "-y"}, installOptions{Yes: true, DryRun: true}, false},
+		{[]string{"--repin", "-y"}, installOptions{Yes: true, Repin: true}, false},
+		{[]string{"--force"}, installOptions{}, true},
+		{[]string{"selene"}, installOptions{}, true},
 	}
 	for _, tt := range tests {
-		yes, dryRun, err := parseInstallArgs(tt.args)
-		if yes != tt.yes || dryRun != tt.dryRun || (err != nil) != tt.wantErr {
-			t.Errorf("parseInstallArgs(%q) = %v, %v, %v", tt.args, yes, dryRun, err)
+		got, err := parseInstallArgs(tt.args)
+		if (err == nil && got != tt.want) || (err != nil) != tt.wantErr {
+			t.Errorf("parseInstallArgs(%q) = %+v, %v", tt.args, got, err)
 		}
 	}
 }

@@ -63,6 +63,8 @@ UserId = 12345             # asset owner, or GroupId = ... (GroupId wins)
 
 Packages sync to `ReplicatedStorage.packages.<last part of scope/name>`; names containing `.` are skipped.
 
+`chainlink install` writes `chain.lock` beside `chain.toml`, the SHA-256 of every tool and package download: commit it, never edit it by hand. A later download that differs fails (exit 1, both hashes in the error); stop and ask the user instead of running `chainlink install --repin`, which pins whatever is served now. `install --dry-run --json` lists each item's `pinned`.
+
 ## Sync layout
 
 Defaults; override with `roots` (and `port`) in `chainlink.json`. Keep whatever folder names the project already uses.

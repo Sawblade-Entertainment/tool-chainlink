@@ -5,6 +5,7 @@
 This is a Roblox project built with ChainLink (https://github.com/Sawblade-Entertainment/tool-chainlink): a tool and package manager, a sync server for Roblox Studio and a Luau flavor. Read the `chnlk` skill in `.claude/skills/chnlk/SKILL.md` before changing code. The other `chnlk-*` skills in `.claude/skills/` cover Roblox topics such as UI, networking, security and testing.
 
 - `chain.toml` lists the project's tools and packages. Change them with `chainlink add` and `chainlink remove`, then run `chainlink install -y`.
+- `chainlink install` writes `chain.lock`, the SHA-256 of every tool and package download. Commit it with `chain.toml` and never edit it by hand. If `install` fails with a SHA-256 mismatch, stop and tell the user: don't delete the lock or run `install --repin` on your own.
 - `chainlink serve` syncs `client/`, `server/`, `shared/`, `first/`, `scene/`, `prefab/` (and `src/`) into Studio. Edit the files on disk: edits made to synced scripts in Studio are lost the next time the file syncs.
 - After editing, run `chainlink check <changed files or folders>` and fix what it reports. It type-checks (strict) and lints without Studio, with the files' own line numbers, and exits 1 on errors.
 - Then run `chainlink status --wait` before testing in Studio. It returns once Studio has applied every change, and exits 1 if serve or the Studio plugin isn't running or a change failed to sync. It also lists recent serve warnings, such as one asking for a serve restart. A play test that is already running keeps the old code, so stop it and start a new one.
