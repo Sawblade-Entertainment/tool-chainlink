@@ -15,5 +15,6 @@ This is a Roblox project built with ChainLink (https://github.com/Sawblade-Enter
 - Write helper scripts in plain Luau (no macros) under `tools/` and run them with `lune run tools/<name>.luau`, not Python: ChainLink installs Lune for every user. Python only where a tool requires it, such as Blender.
 - `chainlink assets` and `chainlink publish-place` change live Roblox content. Run `chainlink assets --dry-run` first, and ask before uploading or publishing.
 - Every `chainlink` command takes `--json`: one line of JSON on stdout, errors as `{"error", "usage", "code"}` on stderr, no prompts (so `install` needs `-y`). Branch on `code` (`serve-not-running`, `not-a-project`, ...; `check` and `status` put theirs in the result), not on the message: codes are never renamed. `chainlink help --json` lists every command, flag and error code. Exit codes: 0 success, 1 failure, 2 bad usage.
-- Never print or commit `~/.chainlink/auth.toml` or a `ROBLOX_API_KEY`.
+- Never open, print or commit `~/.chainlink/auth.toml` or a `ROBLOX_API_KEY`. To find out whether a key is saved and whose it is, run `chainlink whoami`, which never prints one.
+- Sounds: `chainlink audio search <words> --type sfx|music` finds licensed sounds any experience may play, and `chainlink audio check` checks that every sound ID in the project loads. Don't leave a sound ID at `0`.
 <!-- chainlink:end -->

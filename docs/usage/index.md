@@ -79,6 +79,44 @@ Only new or changed files are uploaded; IDs are kept in `assets.lock.json`. A ch
 
 Assets are owned by the `UserId` or `GroupId` in the `[Roblox]` section of `chain.toml`. Save an Open Cloud API key first with `chainlink login-cloud`; see [Configuration](../setup/configuration.md) for the permissions it needs.
 
+### Checking Your Credentials
+See what ChainLink would authenticate with, without opening `~/.chainlink/auth.toml`:
+```bash
+chainlink whoami             # asks Roblox whose the Open Cloud key is
+chainlink whoami --offline   # only says what is saved
+```
+
+It prints whether an Open Cloud API key is present and where it comes from (`--api-key`, `ROBLOX_API_KEY` or the key `login-cloud` saved), the key's name, the Roblox user it acts as, its scopes and when it expires, and which package registries have a saved token. It never prints a key or a token, in text or with `--json`. It exits 1 when nothing is saved at all, or when Roblox refuses the key (unknown, disabled, expired, or not allowed from your IP address); the result then carries the code `cloud-key-missing` or `cloud-key-rejected`.
+
+### Finding and Checking Sounds
+Search the Creator Store's audio from the terminal. It needs no API key:
+```bash
+chainlink audio search coin pickup --type sfx
+chainlink audio search boss battle --type music --min-seconds 60 --limit 10
+```
+
+By default the search covers only the catalogs Roblox licenses for use in any experience (Pro Sound Effects, APM Music, DistroKid, Monstercat and Symphonic). `--all` searches everything on the Creator Store, and `--creator <user id>` one uploader. Each result is an `rbxassetid://` ID with its title, length and catalog. Listen to a sound before you use it: the title is all the search knows about how it sounds.
+
+Then check that the sounds a project uses can load:
+```bash
+chainlink audio check                       # the whole project
+chainlink audio check 9125629454 client/    # IDs, files or folders
+```
+
+With no arguments it checks every `rbxassetid://` ID in the Luau of the synced folders, and every audio file in `assets.lock.json`. IDs of other kinds of asset (images, meshes) are skipped. Each sound gets a status:
+
+| Status | Meaning |
+| :--- | :--- |
+| `ok` | On the Creator Store, so any experience may play it (`public`), or an approved upload that your Open Cloud key's owner can read (`owned`) |
+| `empty` | The ID is `0`: a placeholder that plays nothing |
+| `private` | Not on the Creator Store, and your key can't read it: someone else's upload, which loads only if its owner shares it with the experience |
+| `moderated` | Your upload, but rejected or still in review by Roblox's moderation, or archived |
+| `unverified` | Not on the Creator Store, and no Open Cloud key is saved to look further (`chainlink login-cloud`) |
+| `not-audio` | An ID passed as an argument that is another kind of asset |
+| `error` | The lookup failed |
+
+It exits 1 if any sound is not `ok`. An `ok` means Roblox would serve the sound to the experience; it does not replace hearing it in a play test.
+
 ### Publishing a Place
 Publish a place file to the place set by `PlaceId` under `[Roblox]` in `chain.toml`:
 ```bash
@@ -172,7 +210,7 @@ chainlink install --dry-run --json # what would be downloaded, before `install -
 chainlink add Owner/Repo@v1.0.0 --tool --json
 ```
 
-With `--json` a command prints its result as one line of JSON on stdout, and status lines and warnings go to stderr. An error is printed to stderr as `{"error": "...", "usage": "...", "code": "..."}`, where `code` names the kind of failure and is never renamed: [Error codes](errors.md) lists them. Commands never prompt in this mode: `install` needs `-y`, `login` needs `--token` and `login-cloud` takes the key from `--api-key` or stdin. Exit codes are 0 for success, 1 for failure (a failed `check` or an out-of-sync `status` too, with the result on stdout) and 2 for bad usage. Field names are stable; new fields may be added. `serve --json` and `ui --json` print one line (`url`, `port`) once they are listening and then keep running.
+With `--json` a command prints its result as one line of JSON on stdout, and status lines and warnings go to stderr. An error is printed to stderr as `{"error": "...", "usage": "...", "code": "..."}`, where `code` names the kind of failure and is never renamed: [Error codes](errors.md) lists them. Commands never prompt in this mode: `install` needs `-y`, `login` needs `--token` and `login-cloud` takes the key from `--api-key` or stdin. Exit codes are 0 for success, 1 for failure (a failed `check` or `audio check`, an out-of-sync `status` and a `whoami` with nothing usable too, with the result on stdout) and 2 for bad usage. Field names are stable; new fields may be added. `serve --json` and `ui --json` print one line (`url`, `port`) once they are listening and then keep running.
 
 ### Sync status
 Check whether Studio has applied every change `chainlink serve` has picked up, for example before a play test or from a script or coding agent:

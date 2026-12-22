@@ -80,11 +80,23 @@ chainlink publish
 # Save a Roblox Open Cloud API key (used by assets and publish-place)
 chainlink login-cloud
 
+# Show which credentials are saved and whose the Open Cloud key is,
+# without printing them (--offline: don't ask Roblox)
+chainlink whoami
+
 # Upload new or changed files in assets/ to Roblox (see [Roblox] below)
 chainlink assets
 
 # Publish a place file to Roblox, or build this project and publish it
 chainlink publish-place [game.rbxl]
+
+# Find sounds any experience may play, in the catalogs Roblox licenses
+# (--type sfx|music, --min-seconds, --max-seconds, --limit; --all: the whole Creator Store)
+chainlink audio search coin pickup --type sfx
+
+# Check that every sound ID in the project's Luau and every uploaded audio file loads
+# (or pass IDs or files; exit 1 if one would not)
+chainlink audio check
 
 # Show help (for every command and flag as JSON: chainlink help --json)
 chainlink help
@@ -97,8 +109,8 @@ Every command takes `--json` (and `-h` for its usage), built to be driven by an 
 - **Machine-readable.** With `--json`, a command prints its result as one line of JSON on stdout. Status lines, hints and warnings go to stderr. Field names are stable: fields are added, never renamed or removed.
 - **Discoverable.** `chainlink help --json` describes every command, flag, default and exit code in one call; `chainlink <command> -h --json` describes one.
 - **Never prompts with `--json`.** What is missing is a usage error that names the flag to pass, such as `install` without `-y` (use `install --dry-run --json` to see what it would download first).
-- **Actionable errors.** With `--json`, an error goes to stderr as `{"error": "...", "usage": "...", "code": "..."}`; a usage error carries the command's usage line. `code` names the kind of failure (`serve-not-running`, `not-a-project`, `cloud-key-rejected`, ...), so branch on it instead of matching the message. Codes are never renamed; `chainlink help --json` lists them with what to do about each, as does [docs/usage/errors.md](docs/usage/errors.md). A failed `check` and an out-of-sync `status` carry a `code` in their result (`status` tells "no plugin connected" from "place locked by another user" this way).
-- **Stable exit codes.** 0 success, 1 failure, 2 bad usage. A failed `check` and an out-of-sync `status` exit 1 with their result on stdout.
+- **Actionable errors.** With `--json`, an error goes to stderr as `{"error": "...", "usage": "...", "code": "..."}`; a usage error carries the command's usage line. `code` names the kind of failure (`serve-not-running`, `not-a-project`, `cloud-key-rejected`, ...), so branch on it instead of matching the message. Codes are never renamed; `chainlink help --json` lists them with what to do about each, as does [docs/usage/errors.md](docs/usage/errors.md). A failed `check` or `audio check`, an out-of-sync `status` and a `whoami` with nothing usable carry a `code` in their result (`status` tells "no plugin connected" from "place locked by another user" this way).
+- **Stable exit codes.** 0 success, 1 failure, 2 bad usage. A failed `check` or `audio check`, an out-of-sync `status` and a `whoami` with nothing usable exit 1 with their result on stdout.
 - **Forgiving flags.** Flags go before or after arguments, with one dash or two; `--` ends them.
 
 ```bash
@@ -132,7 +144,7 @@ The `chain.toml` file is structured as follows:
   UserId = 12345         # owner of uploaded assets (or GroupId = ...)
 ```
 
-`chainlink assets` and `chainlink publish-place` use a Roblox Open Cloud API key, saved with `chainlink login-cloud`. The `ROBLOX_API_KEY` environment variable or an `--api-key` flag overrides it.
+`chainlink assets` and `chainlink publish-place` use a Roblox Open Cloud API key, saved with `chainlink login-cloud`. The `ROBLOX_API_KEY` environment variable or an `--api-key` flag overrides it. `chainlink whoami` says whether a key is saved, where it comes from and which Roblox user it acts as, and never prints it.
 
 ### Lock file
 

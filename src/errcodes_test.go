@@ -518,6 +518,19 @@ var codeScenarios = map[errorCode]func(t *testing.T) errorCode{
 		})
 		return failureCode(t, exitFailure, "publish", "--token", "stale")
 	},
+	codeAudioCheckFailed: func(t *testing.T) errorCode {
+		cliProject(t)
+		audioStub(t)
+		// Like check, the result on stdout is the whole report.
+		exit, out, errOut := runCLI(t, "audio", "check", "0", "--json")
+		var res audioCheckResult
+		oneJSONLine(t, out, &res)
+		if exit != exitFailure || errOut != "" || res.Failed != 1 {
+			t.Errorf("exit %d, stderr %q, result %s", exit, errOut, out)
+		}
+		return res.Code
+	},
+
 	codeCloudKeyMissing: func(t *testing.T) errorCode {
 		cliProject(t)
 		t.Setenv("ROBLOX_API_KEY", "")

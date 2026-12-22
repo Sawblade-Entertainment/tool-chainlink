@@ -445,7 +445,7 @@ func handleHelp(args []string) error {
 // quietError reports whether err is a failure whose result is already on
 // stdout, so exiting 1 is all there is left to do.
 func quietError(err error) bool {
-	return errors.Is(err, errNotInSync) || errors.Is(err, errCheckFailed)
+	return errors.Is(err, errNotInSync) || errors.Is(err, errCheckFailed) || errors.Is(err, errNotLoggedIn) || errors.Is(err, errAudioCheckFailed)
 }
 
 // report prints err to stderr, as JSON in JSON mode, and returns the exit

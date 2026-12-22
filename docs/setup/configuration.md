@@ -122,3 +122,5 @@ The key is taken from, in order:
 1. the `--api-key` flag,
 2. the `ROBLOX_API_KEY` environment variable (handy in CI),
 3. `auth.toml`, saved by `chainlink login-cloud`.
+
+To see which of these is in effect, and whose key it is, run `chainlink whoami` instead of opening `auth.toml`. It asks Roblox about the key and prints its name, the user it acts as, its scopes and its expiry, and never the key.

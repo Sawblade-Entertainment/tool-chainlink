@@ -116,6 +116,11 @@ var (
 		"A tool the command runs (luau-lsp, selene, lune or another from `chain.toml`) has no usable install: its folder holds no executable, or installing it failed for a reason that has no code of its own.",
 		"Read the message. If the install is broken, delete the tool's folder under `~/.chainlink/tools` and run the command again to reinstall it.")
 
+	// audio.
+	codeAudioCheckFailed = declareCode("audio-check-failed",
+		"`audio check` result: at least one sound ID would not load; `sounds` lists every ID with its `status`, and a `problem` for the ones that are not `ok`.",
+		"Replace each ID whose `status` is `empty`, `private` or `not-audio` (`chainlink audio search` finds sounds any experience may play), wait for or re-upload a `moderated` one, then run `chainlink audio check` again.")
+
 	// Tokens and keys.
 	codeRegistryTokenMissing = declareCode("registry-token-missing",
 		"No token for the package registry was passed or saved.",

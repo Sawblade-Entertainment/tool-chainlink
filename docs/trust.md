@@ -60,4 +60,5 @@ A release build of ChainLink also carries the SHA-256 of each asset of the Lune 
 - A tool cached by an older ChainLink runs unchecked until you run `chainlink install` in a project that lists it.
 - `serve` and `build` read packages from `~/.chainlink` without checking them again.
 - A ChainLink built from source has no Lune hashes built in and checks Lune against GitHub's digest only.
-- `auth.toml` is plain text. Prefer `ROBLOX_API_KEY` from a secret store in CI.
+- `auth.toml` is plain text. Prefer `ROBLOX_API_KEY` from a secret store in CI. `chainlink whoami` says what is saved and whose the Open Cloud key is without printing any of it, so nothing has to open the file to find out. To learn whose the key is it sends the key to Roblox (`apis.roblox.com/api-keys/v1/introspect`), the service that issued it; `--offline` sends nothing.
+- `chainlink audio search` and `chainlink audio check` ask Roblox's Creator Store without a key. `audio check` sends the Open Cloud key, to Open Cloud only, for the IDs the Creator Store does not know.
