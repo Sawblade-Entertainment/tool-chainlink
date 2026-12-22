@@ -296,27 +296,48 @@ func assignsFrom(source, name string) bool {
 	}
 }
 
-// parseScript turns a .luau/.lua file into the Source Studio gets. Everything
-// it injects before the file's code (the macro helpers and a Service's or
-// Controller's `local mod = {}`) shares the file's first line, so the only
-// lines added above the code are addLuauHeader's: line N of the file is line
-// N+3 in Studio, or line N when the file starts with --!strict and nothing is
-// injected. Each injected statement ends in ';' so a first line starting with
-// '(' is not read as a call on it.
+// expansion is a script as Studio gets it, with what was added to the file to
+// make it. `chainlink expand` prints it and maps Studio's line numbers back.
+type expansion struct {
+	Source  string   // what Studio gets
+	Offset  int      // lines added above the file's first line: Studio line = file line + Offset
+	Macros  []string // macro helpers injected ahead of the file's first line, in order
+	Wrapped bool     // a Service or Controller: `local mod = {}` ahead of the first line, `return mod` after the last
+}
+
+// parseScript turns a .luau/.lua file into the Source Studio gets.
 func parseScript(cfg ProjectConfig, source string, fullRel string) string {
+	return expandScript(cfg, source, fullRel).Source
+}
+
+// expandScript is the one transform every synced script goes through: serve
+// and build send its Source to Studio (see parseScript), and `chainlink
+// expand` prints it. Everything it injects before the file's code (the macro
+// helpers and a Service's or Controller's `local mod = {}`) shares the file's
+// first line, so the only lines added above the code are addLuauHeader's:
+// line N of the file is line N+3 in Studio, or line N when the file starts
+// with --!strict and nothing is injected. Each injected statement ends in ';'
+// so a first line starting with '(' is not read as a call on it.
+func expandScript(cfg ProjectConfig, source string, fullRel string) expansion {
+	var e expansion
 	var prefix strings.Builder
 	for _, g := range InjectGlobals {
 		if assignsFrom(source, g.Name) {
 			prefix.WriteString(g.Body)
 			prefix.WriteString("; ")
+			e.Macros = append(e.Macros, g.Name)
 		}
 	}
 	if !cfg.DisableBootstrap && (strings.Contains(fullRel, "Controller.lua") || strings.Contains(fullRel, "Service.lua")) {
 		prefix.WriteString("local mod = {}; ")
 		// On its own line so a trailing comment can't swallow it.
 		source += "\nreturn mod"
+		e.Wrapped = true
 	}
-	return addLuauHeader(prefix.String() + source)
+	body := prefix.String() + source
+	e.Source = addLuauHeader(body)
+	e.Offset = strings.Count(strings.TrimSuffix(e.Source, body), "\n")
+	return e
 }
 
 // jsonSource converts a .json file to ModuleScript source.

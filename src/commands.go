@@ -4,8 +4,11 @@ package main
 // a function taking plain values (handleBuild(path), handleRemove(name), ...).
 
 import (
+	"flag"
 	"fmt"
+	"path/filepath"
 	"slices"
+	"strings"
 )
 
 func runInit(args []string) error {
@@ -59,6 +62,29 @@ func runSourcemap(args []string) error {
 	}
 	setJSONMode(wantsJSON(args))
 	return handleSourcemap(sourcemapOutput(args))
+}
+
+// runExpand checks the arguments of `chainlink expand`; handleExpand does the
+// work.
+func runExpand(args []string) error {
+	f := newFlags("expand", "<file> [--line <n>]")
+	line := f.Int("line", 0, "map this line number from Studio (an error or stack frame) to the file's line, or name the injected code on it, instead of printing the script")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if f.NArg() != 1 {
+		return f.Usagef("expected one script file, got %d arguments", f.NArg())
+	}
+	file := f.Arg(0)
+	if ext := strings.ToLower(filepath.Ext(file)); ext != ".luau" && ext != ".lua" {
+		return f.Usagef("%s is not a script: expand takes a .luau or .lua file", file)
+	}
+	lineSet := false
+	f.Visit(func(fl *flag.Flag) { lineSet = lineSet || fl.Name == "line" })
+	if lineSet && *line < 1 {
+		return f.Usagef("--line takes a line number from Studio, 1 or more, got %d", *line)
+	}
+	return handleExpand(file, *line)
 }
 
 func runGlobal(args []string) error {

@@ -22,6 +22,7 @@ Tool/package manager, Studio sync server, Open Cloud uploader and Luau flavor (b
 | `chainlink ui [--port N] [--no-open]` | Browser dashboard of the setup and project, with buttons for the fixes |
 | `chainlink build <out>` | Build a place (`.rbxl`/`.rbxlx`) or `src/` as a model (`.rbxm`/`.rbxmx`) |
 | `chainlink sourcemap [-o path]` | Sourcemap for luau-lsp |
+| `chainlink expand <file> [--line N]` | Print a script as `serve` and `build` send it to Studio (header, macro helpers, `mod` wrapper). `--line N` maps Studio line N to `file:line`, or names the injected line. `--json`: `source`, `offset`, `macros`, `wrapped`, `instance`, `line`. Exit 1 for a script that isn't synced |
 | `chainlink login [--api URL --token T]` | Registry auth (GitHub device flow, or store a token) |
 | `chainlink publish [--token T]` | Publish `src/` + `packages/` as a package (Wally-compatible, < 2 MB) |
 | `chainlink login-cloud [--api-key K]` | Save a Roblox Open Cloud API key; prints the permissions it needs |
@@ -82,7 +83,7 @@ File types: `.luau`/`.lua` → ModuleScript, `*.server.luau` → Script, `*.clie
 
 Every script gets `--!strict`, `--!native`, `--!optimize 2` prepended unless it already starts with `--!strict`, so write strict-typed Luau and don't add the flags yourself.
 
-Those 3 lines are the only ones added above your code (macro helpers and `local mod = {}` share the file's first line), so an error at line N in Studio is line N-3 of the file. The exception is a file that starts with `--!strict` and has nothing injected (no macro, not a wrapped Service/Controller): its lines match the file. A stack-trace frame at line 4 inside `function use`, `new` or `asset` is the injected macro code, not file line 1 (e.g. a module that failed to load, or an "Infinite yield possible" warning); the next frame is the real call site. The same offset applies the other way: a breakpoint for file line N (the Studio MCP's `rbx-debug` skill) goes on Studio line N+3.
+To map a line from a Studio error or stack trace to the file, run `chainlink expand <file> --line N`: it prints `file:line`, or says the line is injected code (the header, or the `return mod` that ends a Service/Controller). Without `--line` it prints the script as Studio has it. The rule it applies: those 3 lines are the only ones added above your code (macro helpers and `local mod = {}` share the file's first line), so an error at line N in Studio is line N-3 of the file. The exception is a file that starts with `--!strict` and has nothing injected (no macro, not a wrapped Service/Controller): its lines match the file. A stack-trace frame at line 4 inside `function use`, `new` or `asset` is the injected macro code, not file line 1 (e.g. a module that failed to load, or an "Infinite yield possible" warning); the next frame is the real call site. The same offset applies the other way: a breakpoint for file line N (the Studio MCP's `rbx-debug` skill) goes on Studio line N+3.
 
 A `chainlink.json` root with `"package": true` makes the directory itself the target instance, like `src/`: `{ "roots": [{ "dir": "lib", "target": "ReplicatedStorage.lib", "package": true }] }`. Changing roots, `[Package] Name` or adding `src/init.luau` needs a `serve` restart.
 
